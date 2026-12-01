@@ -1,129 +1,220 @@
 import asyncio
-from datetime import date
-from sqlalchemy import select
+import logging
+from datetime import date, datetime
+
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.email import send_email
 from app.database.session import async_session_maker
 from app.domain.activities.models import Activity
-from app.domain.projects.models import Project
+from app.domain.coordenadorias.models import Coordenadoria
+from app.domain.notifications.deadline_policy import (
+    RECIFE_TZ,
+    build_deadline_email_html,
+    collect_unique_emails,
+    evaluate_deadline_alert,
+)
+from app.domain.notifications.models import ActivityAlertLog, Notification
+from app.domain.projects.activity_filters import clean_executor_label
 from app.domain.users.models import User
-from app.domain.notifications.services import create_notification
-from app.core.email import send_email
+
+logger = logging.getLogger("Gestão de Projetos")
+_deadline_check_lock = asyncio.Lock()
 
 
-async def check_deadlines_job():
-    async with async_session_maker() as db:
-        today = date.today()
-        query = select(Activity).where(
-            Activity.status != "Concluído",
-            Activity.deadline.is_not(None)
+def _normalize_departments(departments: list[str] | None) -> list[str]:
+    if not departments:
+        return []
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for dept in departments:
+        label = clean_executor_label(dept)
+        if not label or label == "Sem Setor":
+            continue
+        key = label.lower()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(label)
+    return cleaned
+
+
+async def _run_deadline_check(
+    db: AsyncSession,
+    reference_date: date,
+) -> dict[str, int]:
+    metrics = {
+        "checked": 0,
+        "alerts_sent": 0,
+        "skipped_duplicate": 0,
+        "skipped_no_recipients": 0,
+        "notifications_created": 0,
+        "emails_sent": 0,
+    }
+
+    activities_result = await db.execute(
+        select(Activity).where(
+            or_(Activity.new_date.is_not(None), Activity.deadline.is_not(None))
         )
-        result = await db.execute(query)
-        activities = result.scalars().all()
+    )
+    activities = list(activities_result.scalars().all())
+    if not activities:
+        return metrics
 
-        for activity in activities:
-            days_left = (activity.deadline - today).days
+    users_result = await db.execute(select(User).where(User.is_active == True))  # noqa: E712
+    active_users = list(users_result.scalars().all())
+    users_by_dept: dict[str, list[User]] = {}
+    for user in active_users:
+        dept_key = clean_executor_label(user.department).lower()
+        if dept_key:
+            users_by_dept.setdefault(dept_key, []).append(user)
 
-            notify = False
-            title = ""
-            content = ""
-            msg_type = "info"
+    coords_result = await db.execute(select(Coordenadoria))
+    coords_by_name: dict[str, list[str]] = {}
+    for coord in coords_result.scalars().all():
+        coord_key = clean_executor_label(coord.name).lower()
+        if coord_key and coord.emails:
+            coords_by_name.setdefault(coord_key, []).extend(coord.emails)
 
-            if days_left == 7:
-                notify = True
-                title = "Atividade próxima do prazo (7 dias)"
-                content = f"A atividade '{activity.description}' vence em 7 dias (prazo: {activity.deadline.strftime('%d/%m/%Y')})."
-                msg_type = "info"
-            elif days_left == 2:
-                notify = True
-                title = "Aviso urgente: atividade próxima do prazo (2 dias)"
-                content = f"A atividade '{activity.description}' vence em 2 dias (prazo: {activity.deadline.strftime('%d/%m/%Y')})."
-                msg_type = "warning"
-            elif days_left < 0:
-                if days_left == -1:
-                    notify = True
-                    title = "ALERTA: Atividade ATRASADA"
-                    content = f"A atividade '{activity.description}' está atrasada (prazo final era {activity.deadline.strftime('%d/%m/%Y')})."
-                    msg_type = "critical"
+    existing_logs_result = await db.execute(
+        select(
+            ActivityAlertLog.activity_id,
+            ActivityAlertLog.milestone,
+            ActivityAlertLog.target_date,
+        )
+    )
+    sent_keys = {
+        (row[0], row[1], row[2]) for row in existing_logs_result.all()
+    }
 
-            if not notify:
-                continue
+    for activity in activities:
+        metrics["checked"] += 1
+        effective_deadline = activity.new_date or activity.deadline
+        spec = evaluate_deadline_alert(
+            description=activity.description,
+            status=activity.status,
+            effective_deadline=effective_deadline,
+            reference_date=reference_date,
+        )
+        if spec is None:
+            continue
 
-            coordination_emails = []
-            if activity.department:
-                from app.domain.coordenadorias.models import Coordenadoria
-                coordinations_query = select(Coordenadoria).where(Coordenadoria.name.in_(activity.department))
-                result_coords = await db.execute(coordinations_query)
-                coordinations = result_coords.scalars().all()
-                for coord in coordinations:
-                    if coord.emails:
-                        coordination_emails.extend(coord.emails)
+        dedup_key = (activity.id, spec.milestone, spec.target_date)
+        if dedup_key in sent_keys:
+            metrics["skipped_duplicate"] += 1
+            continue
 
-            users_query = select(User).where(User.is_active == True)
-            if activity.department:
-                users_query = users_query.where(User.department.in_(activity.department))
+        normalized_depts = _normalize_departments(activity.department)
+        if not normalized_depts:
+            metrics["skipped_no_recipients"] += 1
+            continue
 
-            result_users = await db.execute(users_query)
-            users_to_notify = result_users.scalars().all()
+        matched_users: list[User] = []
+        seen_user_ids = set()
+        coordination_emails: list[str] = []
 
-            if not users_to_notify and not coordination_emails:
-                continue
+        for dept in normalized_depts:
+            dept_key = dept.lower()
+            for user in users_by_dept.get(dept_key, []):
+                if user.id not in seen_user_ids:
+                    seen_user_ids.add(user.id)
+                    matched_users.append(user)
+            coordination_emails.extend(coords_by_name.get(dept_key, []))
 
-            for user in users_to_notify:
-                await create_notification(
-                    db,
+        unique_emails = collect_unique_emails(
+            (u.email for u in matched_users),
+            coordination_emails,
+        )
+        if not matched_users and not unique_emails:
+            metrics["skipped_no_recipients"] += 1
+            continue
+
+        alert_log = ActivityAlertLog(
+            activity_id=activity.id,
+            milestone=spec.milestone,
+            target_date=spec.target_date,
+        )
+        db.add(alert_log)
+        for user in matched_users:
+            db.add(
+                Notification(
                     user_id=user.id,
-                    title=title,
-                    content=content,
+                    title=spec.title,
+                    content=spec.content,
                     activity_id=activity.id,
-                    type=msg_type
+                    type=spec.msg_type,
                 )
+            )
 
-                email_html = f"""
-                <html>
-                    <body style="font-family: sans-serif; color: #16283C; line-height: 1.5;">
-                        <h2 style="color: #1B7F79;">{title}</h2>
-                        <p>Prezado(a), <strong>{user.name}</strong>. A equipe de Projetos Estratégicos da ARPE informa que: </p>
-                        <p>{content}</p>
-                        <hr style="border: 0; border-top: 1px solid #D5DBE1; margin: 20px 0;"/>
-                        <p style="font-size: 13px; color: #5C7185;">
-                            <strong>Atividade:</strong> {activity.description}<br/>
-                            <strong>SEI:</strong> {activity.sei_number or '—'}<br/>
-                            <strong>Status Atual:</strong> {activity.status}<br/>
-                            <strong>Prazo Final:</strong> {activity.deadline.strftime('%d/%m/%Y')}<br/>
-                            <strong>Setor(es) Responsável(eis):</strong> {', '.join(activity.department) if activity.department else '—'}
-                        </p>
-                        <p style="font-size: 13px; color: #5C7185; margin-top: 20px;">
-                            Acesse o sistema para verificar o detalhamento completo.
-                        </p>
-                    </body>
-                </html>
-                """
-                send_email(user.email, f"[CPE - ARPE] {title}", email_html)
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            metrics["skipped_duplicate"] += 1
+            continue
 
-            for email in coordination_emails:
-                email_html_generic = f"""
-                <html>
-                    <body style="font-family: sans-serif; color: #16283C; line-height: 1.5;">
-                        <h2 style="color: #1B7F79;">{title}</h2>
-                        <p>Prezados, a equipe de Projetos Estratégicos da ARPE informa que: </p>
-                        <p>{content}</p>
-                        <hr style="border: 0; border-top: 1px solid #D5DBE1; margin: 20px 0;"/>
-                        <p style="font-size: 13px; color: #5C7185;">
-                            <strong>Atividade:</strong> {activity.description}<br/>
-                            <strong>SEI:</strong> {activity.sei_number or '—'}<br/>
-                            <strong>Status Atual:</strong> {activity.status}<br/>
-                            <strong>Prazo Final:</strong> {activity.deadline.strftime('%d/%m/%Y')}<br/>
-                            <strong>Setor(es) Responsável(eis):</strong> {', '.join(activity.department) if activity.department else '—'}
-                        </p>
-                        <p style="font-size: 13px; color: #5C7185; margin-top: 20px;">
-                            Acesse o sistema para verificar o detalhamento completo.
-                        </p>
-                    </body>
-                </html>
-                """
-                send_email(email, f"[CPE - ARPE] {title}", email_html_generic)
+        sent_keys.add(dedup_key)
+        metrics["alerts_sent"] += 1
+        metrics["notifications_created"] += len(matched_users)
+
+        user_by_email = {
+            u.email.strip().lower(): u for u in matched_users if u.email
+        }
+        subject = f"[CPE - ARPE] {spec.title}"
+
+        for recipient_email in unique_emails:
+            matched_user = user_by_email.get(recipient_email.lower())
+            email_html = build_deadline_email_html(
+                title=spec.title,
+                content=spec.content,
+                description=activity.description,
+                status=activity.status,
+                target_date=spec.target_date,
+                sei_number=activity.sei_number,
+                departments=normalized_depts,
+                mrae=activity.mrae,
+                instrument=activity.instrument,
+                recipient_name=matched_user.name if matched_user else None,
+            )
+            await asyncio.to_thread(send_email, recipient_email, subject, email_html)
+            metrics["emails_sent"] += 1
+
+    return metrics
+
+
+async def check_deadlines_job(
+    reference_date: date | None = None,
+    db_session: AsyncSession | None = None,
+) -> dict[str, int]:
+    """
+    Executa a régua de alertas 90/60/30 dias e atrasadas com deduplicação persistente.
+    Protegido por lock assíncrono para evitar execuções concorrentes.
+    """
+    today_recife = reference_date or datetime.now(RECIFE_TZ).date()
+
+    async with _deadline_check_lock:
+        if db_session is not None:
+            metrics = await _run_deadline_check(db_session, today_recife)
+        else:
+            async with async_session_maker() as db:
+                metrics = await _run_deadline_check(db, today_recife)
+
+        logger.info(
+            "📬 Checagem de prazos concluída (%s): checked=%s alerts_sent=%s "
+            "skipped_duplicate=%s skipped_no_recipients=%s notifications=%s emails=%s",
+            today_recife.isoformat(),
+            metrics["checked"],
+            metrics["alerts_sent"],
+            metrics["skipped_duplicate"],
+            metrics["skipped_no_recipients"],
+            metrics["notifications_created"],
+            metrics["emails_sent"],
+        )
+        return metrics
 
 
 if __name__ == "__main__":
-    print("⏳ Executando checagem de prazos e disparo de notificações...")
-    asyncio.run(check_deadlines_job())
-    print("✅ Checagem concluída.")
+    print("⏳ Executando checagem de prazos (90/60/30d e atrasadas)...")
+    summary = asyncio.run(check_deadlines_job())
+    print(f"✅ Checagem concluída: {summary}")

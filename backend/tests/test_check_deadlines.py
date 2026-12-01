@@ -1,0 +1,169 @@
+import unittest
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from app.domain.activities.models import Activity
+from app.domain.coordenadorias.models import Coordenadoria
+from app.domain.users.models import User
+from app.main import SCHEDULER_TIMEZONE, configure_deadline_scheduler
+from app.scripts import check_deadlines
+
+
+class _FakeScalarResult:
+    def __init__(self, items):
+        self._items = items
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self._items
+
+
+class _FakeRowsResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class TestCheckDeadlinesAndScheduler(unittest.IsolatedAsyncioTestCase):
+    async def test_sends_90_60_30_overdue_once_and_deduplicates_second_run(self):
+        ref = date(2026, 11, 30)
+        proj_id = uuid4()
+        activities = [
+            Activity(
+                id=uuid4(),
+                project_id=proj_id,
+                description="Ação 89d",
+                status="A Iniciar",
+                department=["DSAN"],
+                deadline=date(2027, 2, 27),
+            ),
+            Activity(
+                id=uuid4(),
+                project_id=proj_id,
+                description="Ação 59d",
+                status="Em andamento",
+                department=["ARPE (DSAN)"],
+                deadline=date(2027, 1, 28),
+            ),
+            Activity(
+                id=uuid4(),
+                project_id=proj_id,
+                description="Ação 29d via new_date",
+                status="A Iniciar",
+                department=["DSAN"],
+                deadline=date(2027, 6, 1),
+                new_date=date(2026, 12, 29),
+            ),
+            Activity(
+                id=uuid4(),
+                project_id=proj_id,
+                description="Ação vencida",
+                status="A Iniciar",
+                department=["DSAN"],
+                deadline=date(2026, 11, 29),
+            ),
+            Activity(
+                id=uuid4(),
+                project_id=proj_id,
+                description="Ação sem setor (não faz broadcast)",
+                status="A Iniciar",
+                department=None,
+                deadline=date(2026, 12, 10),
+            ),
+        ]
+
+        user_dsan = User(
+            id=uuid4(),
+            name="Analista DSAN",
+            email="analista@arpe.pe.gov.br",
+            password_hash="hash",
+            role="coordenador",
+            department="DSAN",
+            is_active=True,
+        )
+        coord_dsan = Coordenadoria(
+            id=uuid4(),
+            name="DSAN",
+            emails=["analista@arpe.pe.gov.br", "dsan@arpe.pe.gov.br"],
+        )
+
+        # 1ª rodada: nenhum log prévio
+        db_first = AsyncMock()
+        db_first.add = MagicMock()
+        db_first.commit = AsyncMock()
+        db_first.rollback = AsyncMock()
+        db_first.execute = AsyncMock(
+            side_effect=[
+                _FakeScalarResult(activities),
+                _FakeScalarResult([user_dsan]),
+                _FakeScalarResult([coord_dsan]),
+                _FakeRowsResult([]),
+            ]
+        )
+
+        with patch.object(check_deadlines, "send_email") as mock_send_email:
+            first_summary = await check_deadlines.check_deadlines_job(
+                reference_date=ref, db_session=db_first
+            )
+
+        self.assertEqual(first_summary["alerts_sent"], 4)
+        self.assertEqual(first_summary["skipped_duplicate"], 0)
+        self.assertEqual(first_summary["skipped_no_recipients"], 1)
+        self.assertEqual(first_summary["notifications_created"], 4)
+        # 2 e-mails únicos por atividade (analista + dsan, sem duplicar analista) * 4 atividades = 8
+        self.assertEqual(first_summary["emails_sent"], 8)
+        self.assertEqual(mock_send_email.call_count, 8)
+
+        # 2ª rodada (ex.: 11:30 no mesmo dia): logs já gravados -> 0 duplicatas
+        existing_log_rows = [
+            (activities[0].id, "90d", date(2027, 2, 27)),
+            (activities[1].id, "60d", date(2027, 1, 28)),
+            (activities[2].id, "30d", date(2026, 12, 29)),
+            (activities[3].id, "overdue", date(2026, 11, 29)),
+        ]
+        db_second = AsyncMock()
+        db_second.add = MagicMock()
+        db_second.commit = AsyncMock()
+        db_second.rollback = AsyncMock()
+        db_second.execute = AsyncMock(
+            side_effect=[
+                _FakeScalarResult(activities),
+                _FakeScalarResult([user_dsan]),
+                _FakeScalarResult([coord_dsan]),
+                _FakeRowsResult(existing_log_rows),
+            ]
+        )
+
+        with patch.object(check_deadlines, "send_email") as mock_send_email_2:
+            second_summary = await check_deadlines.check_deadlines_job(
+                reference_date=ref, db_session=db_second
+            )
+
+        self.assertEqual(second_summary["alerts_sent"], 0)
+        self.assertEqual(second_summary["skipped_duplicate"], 4)
+        self.assertEqual(second_summary["emails_sent"], 0)
+        self.assertEqual(mock_send_email_2.call_count, 0)
+
+    def test_configure_deadline_scheduler_uses_recife_0600_and_1130_without_auto_sync(self):
+        scheduler = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
+        configure_deadline_scheduler(scheduler, check_deadlines.check_deadlines_job)
+
+        jobs = {job.id: job for job in scheduler.get_jobs()}
+        self.assertEqual(set(jobs.keys()), {"check_deadlines_0600", "check_deadlines_1130"})
+        self.assertEqual(str(jobs["check_deadlines_0600"].trigger.timezone), "America/Recife")
+        self.assertEqual(str(jobs["check_deadlines_1130"].trigger.timezone), "America/Recife")
+        self.assertIn("hour='6'", str(jobs["check_deadlines_0600"].trigger))
+        self.assertIn("minute='0'", str(jobs["check_deadlines_0600"].trigger))
+        self.assertIn("hour='11'", str(jobs["check_deadlines_1130"].trigger))
+        self.assertIn("minute='30'", str(jobs["check_deadlines_1130"].trigger))
+
+
+if __name__ == "__main__":
+    unittest.main()
