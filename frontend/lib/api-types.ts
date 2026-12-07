@@ -211,7 +211,9 @@ export interface PaginatedActivitiesQuery {
   mrae?: string;
   instrumento?: string;
   mes_inicial?: string;
+  ano_inicial?: string;
   mes_final?: string;
+  ano_final?: string;
   executor?: string;
   coordenadoria?: string;
   responsavel?: string;

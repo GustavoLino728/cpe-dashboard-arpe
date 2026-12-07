@@ -3,11 +3,42 @@
 import React from "react";
 import { Filter, RotateCcw, Search, X } from "lucide-react";
 
+export const MIN_FILTER_YEAR = 1900;
+export const MAX_FILTER_YEAR = 2100;
+
+export const MONTH_OPTIONS = [
+  { value: "1", label: "Janeiro" },
+  { value: "2", label: "Fevereiro" },
+  { value: "3", label: "Março" },
+  { value: "4", label: "Abril" },
+  { value: "5", label: "Maio" },
+  { value: "6", label: "Junho" },
+  { value: "7", label: "Julho" },
+  { value: "8", label: "Agosto" },
+  { value: "9", label: "Setembro" },
+  { value: "10", label: "Outubro" },
+  { value: "11", label: "Novembro" },
+  { value: "12", label: "Dezembro" },
+] as const;
+
+const YEAR_SUGGESTIONS = Array.from(
+  { length: MAX_FILTER_YEAR - MIN_FILTER_YEAR + 1 },
+  (_, idx) => MIN_FILTER_YEAR + idx
+);
+
+export function isValidFilterYear(value: string): boolean {
+  if (!/^\d{4}$/.test(value.trim())) return false;
+  const parsed = Number.parseInt(value.trim(), 10);
+  return parsed >= MIN_FILTER_YEAR && parsed <= MAX_FILTER_YEAR;
+}
+
 export interface ActivitySidebarFiltersState {
   search: string;
   mrae: string;
   instrumento: string;
+  anoInicial: string;
   mesInicial: string;
+  anoFinal: string;
   mesFinal: string;
   executor: string;
   status: string;
@@ -25,8 +56,11 @@ interface ActivityFiltersSidebarProps {
   onSearchChange: (val: string) => void;
   onMraeChange: (val: string) => void;
   onInstrumentoChange: (val: string) => void;
+  onAnoInicialChange: (val: string) => void;
   onMesInicialChange: (val: string) => void;
+  onAnoFinalChange: (val: string) => void;
   onMesFinalChange: (val: string) => void;
+  onClearPeriod: () => void;
   onExecutorChange: (val: string) => void;
   onStatusChange: (val: string) => void;
   onClearAll: () => void;
@@ -53,10 +87,10 @@ function ClearFieldButton({
 }
 
 const selectClassName =
-  "w-full font-sans text-[13px] font-medium py-2 px-3 rounded-lg border border-line bg-bg/35 text-ink outline-none cursor-pointer focus:border-teal transition-colors";
+  "w-full font-sans text-[13px] font-medium py-2 px-3 rounded-lg border border-line bg-bg/35 text-ink outline-none cursor-pointer focus:border-teal transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 
-const monthInputClassName =
-  "w-full font-sans text-[13px] py-1.5 px-2.5 rounded-lg border border-line bg-bg/35 text-ink outline-none focus:border-teal transition-colors";
+const yearInputClassName =
+  "w-full font-sans text-[13px] py-2 px-2.5 rounded-lg border border-line bg-bg/35 text-ink outline-none focus:border-teal transition-colors";
 
 export function ActivityFiltersSidebar({
   filters,
@@ -67,17 +101,36 @@ export function ActivityFiltersSidebar({
   onSearchChange,
   onMraeChange,
   onInstrumentoChange,
+  onAnoInicialChange,
   onMesInicialChange,
+  onAnoFinalChange,
   onMesFinalChange,
+  onClearPeriod,
   onExecutorChange,
   onStatusChange,
   onClearAll,
 }: ActivityFiltersSidebarProps) {
+  const startYearValid = isValidFilterYear(filters.anoInicial);
+  const endYearValid = isValidFilterYear(filters.anoFinal);
+  const startYearInvalidFeedback =
+    filters.anoInicial.trim().length > 0 && !startYearValid;
+  const endYearInvalidFeedback =
+    filters.anoFinal.trim().length > 0 && !endYearValid;
+  const hasAnyPeriodValue = Boolean(
+    filters.anoInicial || filters.mesInicial || filters.anoFinal || filters.mesFinal
+  );
+
   return (
     <aside
       aria-label="Filtros de atividades"
       className="w-full lg:w-[275px] xl:w-[295px] shrink-0 bg-panel border border-line/35 rounded-custom p-5 flex flex-col gap-4 self-start"
     >
+      <datalist id="concessao-years-datalist">
+        {YEAR_SUGGESTIONS.map((year) => (
+          <option key={year} value={year} />
+        ))}
+      </datalist>
+
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-line/40">
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-teal" />
@@ -192,70 +245,167 @@ export function ActivityFiltersSidebar({
         </select>
       </div>
 
-      {/* Período (Mês inicial / Mês final) */}
-      <div className="flex flex-col gap-2 pt-1 border-t border-line/30">
+      {/* Período separado: Ano obrigatório (1900..2100) + Mês opcional */}
+      <div className="flex flex-col gap-2.5 pt-1 border-t border-line/30">
         <div className="flex items-center justify-between">
           <span className="font-display font-semibold text-[12px] text-ink-soft">
             Período
           </span>
-          {(filters.mesInicial || filters.mesFinal) && (
-            <ClearFieldButton
-              label="Período"
-              onClick={() => {
-                onMesInicialChange("");
-                onMesFinalChange("");
-              }}
-            />
+          {hasAnyPeriodValue && (
+            <ClearFieldButton label="Período" onClick={onClearPeriod} />
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <label htmlFor="mesInicialInput" className="text-[11.5px] text-ink-soft">
-                Mês inicial
-              </label>
-              {filters.mesInicial && (
-                <ClearFieldButton
-                  label="Mês inicial"
-                  onClick={() => onMesInicialChange("")}
-                />
-              )}
+        {/* Início */}
+        <div className="flex flex-col gap-1.5 rounded-lg border border-line/35 bg-bg/20 p-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+            Início
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="anoInicialInput" className="text-[11px] text-ink-soft">
+                  Ano <span className="text-teal">*</span>
+                </label>
+                {filters.anoInicial && (
+                  <ClearFieldButton
+                    label="Ano inicial"
+                    onClick={() => onAnoInicialChange("")}
+                  />
+                )}
+              </div>
+              <input
+                id="anoInicialInput"
+                type="number"
+                inputMode="numeric"
+                min={MIN_FILTER_YEAR}
+                max={MAX_FILTER_YEAR}
+                step={1}
+                list="concessao-years-datalist"
+                placeholder="Ex.: 2026"
+                value={filters.anoInicial}
+                onChange={(e) => onAnoInicialChange(e.target.value)}
+                aria-invalid={startYearInvalidFeedback}
+                className={yearInputClassName}
+              />
             </div>
-            <input
-              id="mesInicialInput"
-              type="month"
-              value={filters.mesInicial}
-              max={filters.mesFinal || undefined}
-              onChange={(e) => onMesInicialChange(e.target.value)}
-              className={monthInputClassName}
-            />
-          </div>
 
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <label htmlFor="mesFinalInput" className="text-[11.5px] text-ink-soft">
-                Mês final
-              </label>
-              {filters.mesFinal && (
-                <ClearFieldButton
-                  label="Mês final"
-                  onClick={() => onMesFinalChange("")}
-                />
-              )}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="mesInicialSelect" className="text-[11px] text-ink-soft">
+                  Mês (opc.)
+                </label>
+                {filters.mesInicial && (
+                  <ClearFieldButton
+                    label="Mês inicial"
+                    onClick={() => onMesInicialChange("")}
+                  />
+                )}
+              </div>
+              <select
+                id="mesInicialSelect"
+                value={filters.mesInicial}
+                disabled={!startYearValid}
+                onChange={(e) => onMesInicialChange(e.target.value)}
+                title={
+                  startYearValid
+                    ? "Mês inicial (opcional)"
+                    : "Informe um ano inicial válido (1900 a 2100) primeiro"
+                }
+                className={selectClassName}
+              >
+                <option value="">Todos</option>
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             </div>
-            <input
-              id="mesFinalInput"
-              type="month"
-              value={filters.mesFinal}
-              min={filters.mesInicial || undefined}
-              onChange={(e) => onMesFinalChange(e.target.value)}
-              className={monthInputClassName}
-            />
           </div>
+          {startYearInvalidFeedback && (
+            <p className="text-[11px] text-rose-600 dark:text-rose-400">
+              Informe um ano entre {MIN_FILTER_YEAR} e {MAX_FILTER_YEAR}.
+            </p>
+          )}
         </div>
+
+        {/* Fim */}
+        <div className="flex flex-col gap-1.5 rounded-lg border border-line/35 bg-bg/20 p-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+            Fim
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="anoFinalInput" className="text-[11px] text-ink-soft">
+                  Ano <span className="text-teal">*</span>
+                </label>
+                {filters.anoFinal && (
+                  <ClearFieldButton
+                    label="Ano final"
+                    onClick={() => onAnoFinalChange("")}
+                  />
+                )}
+              </div>
+              <input
+                id="anoFinalInput"
+                type="number"
+                inputMode="numeric"
+                min={MIN_FILTER_YEAR}
+                max={MAX_FILTER_YEAR}
+                step={1}
+                list="concessao-years-datalist"
+                placeholder="Ex.: 2026"
+                value={filters.anoFinal}
+                onChange={(e) => onAnoFinalChange(e.target.value)}
+                aria-invalid={endYearInvalidFeedback}
+                className={yearInputClassName}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="mesFinalSelect" className="text-[11px] text-ink-soft">
+                  Mês (opc.)
+                </label>
+                {filters.mesFinal && (
+                  <ClearFieldButton
+                    label="Mês final"
+                    onClick={() => onMesFinalChange("")}
+                  />
+                )}
+              </div>
+              <select
+                id="mesFinalSelect"
+                value={filters.mesFinal}
+                disabled={!endYearValid}
+                onChange={(e) => onMesFinalChange(e.target.value)}
+                title={
+                  endYearValid
+                    ? "Mês final (opcional)"
+                    : "Informe um ano final válido (1900 a 2100) primeiro"
+                }
+                className={selectClassName}
+              >
+                <option value="">Todos</option>
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {endYearInvalidFeedback && (
+            <p className="text-[11px] text-rose-600 dark:text-rose-400">
+              Informe um ano entre {MIN_FILTER_YEAR} e {MAX_FILTER_YEAR}.
+            </p>
+          )}
+        </div>
+
         <p className="text-[11px] leading-snug text-ink-soft/80">
-          Itens contínuos sem prazo final permanecem visíveis a partir da data inicial.
+          O ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}) é obrigatório para filtrar o período; o mês é opcional.
         </p>
       </div>
 
