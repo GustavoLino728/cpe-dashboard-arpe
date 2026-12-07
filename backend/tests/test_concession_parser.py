@@ -84,6 +84,14 @@ class TestConcessionParser(unittest.TestCase):
         self.assertEqual(col_map["arpe_status"], 27)
         self.assertEqual(col_map["status"], 21)
 
+        explicit_sei_header = [
+            "SEI 1" if i == 23 else ("SEI 2" if i == 28 else col)
+            for i, col in enumerate(LIVE_LIKE_HEADER)
+        ]
+        explicit_map = build_concession_header_map(explicit_sei_header)
+        self.assertEqual(explicit_map["sei_number"], 23)
+        self.assertEqual(explicit_map["sei_2"], 28)
+
         with self.assertRaises(ValueError):
             build_concession_header_map(["Instrumento", "Cláusula"])
 

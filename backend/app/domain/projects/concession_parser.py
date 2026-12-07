@@ -169,7 +169,14 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "data de entrada da arpe": "arpe_entry_date",
         "data de final da arpe": "arpe_final_date",
         "status": "arpe_status",
+        "sei 1": "sei_number",
+        "sei1": "sei_number",
+        "sei - 1": "sei_number",
+        "numero sei": "sei_number",
+        "processo sei": "sei_number",
         "sei 2": "sei_2",
+        "sei2": "sei_2",
+        "sei - 2": "sei_2",
         "resumo": "summary",
     }
 
