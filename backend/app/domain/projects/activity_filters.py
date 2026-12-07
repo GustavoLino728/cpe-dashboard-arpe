@@ -3,15 +3,34 @@ import re
 import unicodedata
 from datetime import date
 
+MIN_FILTER_YEAR = 1900
+MAX_FILTER_YEAR = 2100
+
 _ISO_MONTH_RE = re.compile(r"^(\d{4})-(\d{1,2})$")
 _BR_MONTH_RE = re.compile(r"^(\d{1,2})/(\d{4})$")
+_MONTH_ONLY_RE = re.compile(r"^(\d{1,2})$")
 _ARPE_WRAPPER_RE = re.compile(r"^ARPE\s*\(([^)]+)\)$", re.IGNORECASE)
+
+
+def _validate_year(year: int, label: str = "") -> int:
+    if not MIN_FILTER_YEAR <= year <= MAX_FILTER_YEAR:
+        suffix = f" {label}" if label else ""
+        raise ValueError(
+            f"Ano{suffix} fora do intervalo permitido ({MIN_FILTER_YEAR} a {MAX_FILTER_YEAR}): '{year}'."
+        )
+    return year
+
+
+def _validate_month(month: int, raw_value: str) -> int:
+    if not 1 <= month <= 12:
+        raise ValueError(f"Mês fora do intervalo 1..12: '{raw_value}'.")
+    return month
 
 
 def parse_month_bounds(month_value: str | None) -> tuple[date, date] | None:
     """
     Converte 'YYYY-MM' ou 'MM/YYYY' para (primeiro_dia_do_mes, ultimo_dia_do_mes).
-    Retorna None quando vazio e lanca ValueError em formato/mes invalido.
+    Retorna None quando vazio e lanca ValueError em formato/mes/ano invalido.
     """
     if month_value is None:
         return None
@@ -27,30 +46,71 @@ def parse_month_bounds(month_value: str | None) -> tuple[date, date] | None:
         month, year = int(br_match.group(1)), int(br_match.group(2))
     else:
         raise ValueError(
-            f"Formato de mes invalido: '{month_value}'. Use AAAA-MM ou MM/AAAA."
+            f"Formato de mês inválido: '{month_value}'. Use AAAA-MM, MM/AAAA ou mês (1..12) com ano."
         )
 
-    if not 1 <= month <= 12:
-        raise ValueError(f"Mes fora do intervalo 1..12: '{month_value}'.")
+    _validate_year(year)
+    _validate_month(month, month_value)
 
     last_day = calendar.monthrange(year, month)[1]
     return date(year, month, 1), date(year, month, last_day)
 
 
+def _resolve_single_period_bound(
+    month_value: str | None,
+    year_value: int | None,
+    *,
+    is_end: bool,
+    label: str,
+) -> date | None:
+    cleaned_month = month_value.strip() if month_value else ""
+
+    if year_value is not None:
+        year = _validate_year(year_value, label)
+        if not cleaned_month:
+            return date(year, 12, 31) if is_end else date(year, 1, 1)
+
+        month_only = _MONTH_ONLY_RE.match(cleaned_month)
+        if month_only:
+            month = _validate_month(int(month_only.group(1)), cleaned_month)
+            last_day = calendar.monthrange(year, month)[1]
+            return date(year, month, last_day) if is_end else date(year, month, 1)
+
+        bounds = parse_month_bounds(cleaned_month)
+        assert bounds is not None
+        return bounds[1] if is_end else bounds[0]
+
+    if not cleaned_month:
+        return None
+
+    if _MONTH_ONLY_RE.match(cleaned_month):
+        raise ValueError(f"Informe o ano {label} ao selecionar o mês {label}.")
+
+    bounds = parse_month_bounds(cleaned_month)
+    assert bounds is not None
+    return bounds[1] if is_end else bounds[0]
+
+
 def resolve_period_bounds(
-    mes_inicial: str | None,
-    mes_final: str | None,
+    mes_inicial: str | None = None,
+    mes_final: str | None = None,
+    ano_inicial: int | None = None,
+    ano_final: int | None = None,
 ) -> tuple[date | None, date | None]:
     """
-    Resolve os limites [primeiro_dia_inicial, ultimo_dia_final] e valida coerencia cronologica.
+    Resolve os limites [data_inicial, data_final] aceitando:
+    - Campos separados: ano_inicial/ano_final obrigatorios (1900..2100) + mes opcional (1..12);
+    - Retrocompatibilidade com mes_inicial/mes_final em 'YYYY-MM' ou 'MM/YYYY'.
     """
-    start_bounds = parse_month_bounds(mes_inicial)
-    end_bounds = parse_month_bounds(mes_final)
-    period_start = start_bounds[0] if start_bounds else None
-    period_end = end_bounds[1] if end_bounds else None
+    period_start = _resolve_single_period_bound(
+        mes_inicial, ano_inicial, is_end=False, label="inicial"
+    )
+    period_end = _resolve_single_period_bound(
+        mes_final, ano_final, is_end=True, label="final"
+    )
 
     if period_start is not None and period_end is not None and period_start > period_end:
-        raise ValueError("Mês inicial não pode ser posterior ao mês final.")
+        raise ValueError("Período inicial não pode ser posterior ao período final.")
 
     return period_start, period_end
 
@@ -132,28 +192,23 @@ def matches_period_scope(
     period_end: date | None,
 ) -> bool:
     """
-    RN04 — Avalia se uma atividade pertence ao recorte [period_start .. period_end].
-    Atividades com start_date e sem effective_deadline tem vigencia aberta [start_date, +inf).
+    RN04-v2 — Avalia se a data âncora da atividade (start_date, ou effective_deadline quando
+    start_date é nulo) está dentro do intervalo [period_start .. period_end].
+    Garante que itens iniciados antes de period_start (ex.: Novembro ao filtrar Dezembro)
+    não apareçam na listagem.
     """
     if period_start is None and period_end is None:
         return True
-    if start_date is None and effective_deadline is None:
-        return False
-
-    if period_start is not None and period_end is not None:
-        if start_date is not None and effective_deadline is not None:
-            return start_date <= period_end and effective_deadline >= period_start
-        if start_date is not None:
-            return start_date <= period_end
-        return period_start <= effective_deadline <= period_end
-
-    if period_start is not None:
-        if effective_deadline is None:
-            return start_date is not None
-        return effective_deadline >= period_start
 
     anchor_date = start_date if start_date is not None else effective_deadline
-    return anchor_date is not None and anchor_date <= period_end
+    if anchor_date is None:
+        return False
+
+    if period_start is not None and anchor_date < period_start:
+        return False
+    if period_end is not None and anchor_date > period_end:
+        return False
+    return True
 
 
 def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:

@@ -12,9 +12,13 @@ type SortField =
   | "mrae"
   | "instrument"
   | "atividade"
+  | "sei_number"
+  | "object_summary"
   | "responsavel"
   | "data_inicio"
   | "data_fim"
+  | "arpe_entry_date"
+  | "arpe_final_date"
   | "status";
 type SortDirection = "asc" | "desc";
 
@@ -85,7 +89,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
   return (
     <>
       <div className="bg-panel border border-line/35 rounded-custom p-5 transition-all duration-200 overflow-x-auto w-full">
-        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[780px]">
+        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[1250px]">
           <thead>
             <tr className="border-b border-line select-none">
               <th onClick={() => handleSort("mrae")} className={headerClass}>
@@ -109,6 +113,30 @@ export function ActivityTable({ activities }: ActivityTableProps) {
               <th onClick={() => handleSort("status")} className={headerClass}>
                 Status {renderSortIcon("status")}
               </th>
+              <th
+                onClick={() => handleSort("sei_number")}
+                className={`${arpeHeaderClass} border-l border-sky-200/80 dark:border-sky-800/40 rounded-tl-md`}
+              >
+                SEI {renderSortIcon("sei_number")}
+              </th>
+              <th
+                onClick={() => handleSort("object_summary")}
+                className={arpeHeaderClass}
+              >
+                Resumo do Objeto {renderSortIcon("object_summary")}
+              </th>
+              <th
+                onClick={() => handleSort("arpe_entry_date")}
+                className={arpeHeaderClass}
+              >
+                Data Entrada ARPE {renderSortIcon("arpe_entry_date")}
+              </th>
+              <th
+                onClick={() => handleSort("arpe_final_date")}
+                className={`${arpeHeaderClass} rounded-tr-md`}
+              >
+                Data Final ARPE {renderSortIcon("arpe_final_date")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -116,7 +144,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
               <tr
                 key={activity.id}
                 onClick={() => setSelectedActivity(activity)}
-                className="border-b border-line/60 last:border-0 hover:bg-bg/45 transition-colors cursor-pointer"
+                className="group/row border-b border-line/60 last:border-0 hover:bg-bg/45 transition-colors cursor-pointer"
               >
                 <td className="py-3 pr-3 font-mono-kpi text-[12px] text-ink-soft whitespace-nowrap">
                   {activity.mrae ? (
@@ -125,10 +153,10 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                     <EmptyCell fieldLabel="MRAE" onNotifyEmpty={notifyEmptyField} />
                   )}
                 </td>
-                <td className="py-3 pr-3 max-w-[190px]">
+                <td className="py-3 pr-3 max-w-[180px]">
                   {renderInstrumentOrContract(activity, notifyEmptyField)}
                 </td>
-                <td className="py-3 pr-3 font-medium leading-snug max-w-[360px]">
+                <td className="py-3 pr-3 font-medium leading-snug max-w-[300px]">
                   {activity.atividade}
                 </td>
                 <td className="py-3 pr-3">
@@ -157,14 +185,65 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                     notifyEmptyField
                   )}
                 </td>
-                <td className="py-3">
+                <td className="py-3 pr-3">
                   <StatusBadge status={activity.status} />
+                </td>
+                <td
+                  className={`${arpeCellClass} border-l border-sky-200/60 dark:border-sky-800/30 font-mono-kpi text-[11.5px] max-w-[170px] break-words`}
+                >
+                  {activity.sei_number || activity.sei_2 ? (
+                    <div className="flex flex-col gap-0.5">
+                      {activity.sei_number && <span>{activity.sei_number}</span>}
+                      {activity.sei_2 && (
+                        <span className="text-[11px] text-ink-soft">
+                          {activity.sei_2}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <EmptyCell fieldLabel="SEI" onNotifyEmpty={notifyEmptyField} />
+                  )}
+                </td>
+                <td className={`${arpeCellClass} max-w-[230px]`}>
+                  {activity.object_summary ? (
+                    <span
+                      title={activity.object_summary}
+                      className="line-clamp-2 text-[12px] text-ink-soft leading-snug"
+                    >
+                      {activity.object_summary}
+                    </span>
+                  ) : (
+                    <EmptyCell
+                      fieldLabel="Resumo do Objeto"
+                      onNotifyEmpty={notifyEmptyField}
+                    />
+                  )}
+                </td>
+                <td className={`${arpeCellClass} font-mono-kpi whitespace-nowrap`}>
+                  {activity.arpe_entry_date ? (
+                    formatDateShort(activity.arpe_entry_date)
+                  ) : (
+                    <EmptyCell
+                      fieldLabel="Data Entrada ARPE"
+                      onNotifyEmpty={notifyEmptyField}
+                    />
+                  )}
+                </td>
+                <td className={`${arpeCellClass} font-mono-kpi whitespace-nowrap`}>
+                  {activity.arpe_final_date ? (
+                    formatDateShort(activity.arpe_final_date)
+                  ) : (
+                    <EmptyCell
+                      fieldLabel="Data Final ARPE"
+                      onNotifyEmpty={notifyEmptyField}
+                    />
+                  )}
                 </td>
               </tr>
             ))}
             {sortedActivities.length === 0 && (
               <tr>
-                <td colSpan={7} className="text-center text-ink-soft py-10 font-medium">
+                <td colSpan={11} className="text-center text-ink-soft py-10 font-medium">
                   Nenhuma atividade encontrada para os filtros aplicados.
                 </td>
               </tr>
@@ -191,6 +270,12 @@ export function ActivityTable({ activities }: ActivityTableProps) {
 
 const headerClass =
   "text-[10.5px] uppercase tracking-wider text-ink-soft pb-[10px] pr-3 font-semibold cursor-pointer hover:text-ink transition-colors whitespace-nowrap";
+
+const arpeHeaderClass =
+  "text-[10.5px] uppercase tracking-wider text-sky-900 dark:text-sky-200 bg-sky-50/90 dark:bg-sky-950/40 pt-2 pb-[10px] px-3 font-semibold cursor-pointer hover:text-sky-700 dark:hover:text-sky-100 transition-colors whitespace-nowrap";
+
+const arpeCellClass =
+  "py-3 px-3 bg-sky-50/45 dark:bg-sky-950/20 group-hover/row:bg-sky-100/50 dark:group-hover/row:bg-sky-950/35 transition-colors";
 
 function renderHybridDateValue(
   isoDate?: string | null,

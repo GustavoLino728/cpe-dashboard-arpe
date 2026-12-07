@@ -39,7 +39,12 @@ const STORAGE_KEYS = {
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    if (token?.startsWith("mock-")) {
+      clearAuth();
+      return null;
+    }
+    return token;
   } catch {
     return null;
   }
@@ -155,9 +160,11 @@ export async function login(credentials: LoginCredentials): Promise<AuthUser> {
   } catch (err) {
     if (err instanceof AuthError) throw err;
 
-    // Backend offline → mock para demonstração
-    console.warn("[Auth] Backend indisponível. Usando login mock.", err);
-    return handleMockLogin(credentials);
+    console.error("[Auth] Falha de conexão com o servidor de autenticação.", err);
+    throw new AuthError(
+      "Não foi possível conectar ao servidor de autenticação. Tente novamente em instantes.",
+      503
+    );
   }
 }
 
@@ -227,45 +234,4 @@ export function logout(): void {
  */
 export function isAuthenticated(): boolean {
   return !!getAccessToken();
-}
-
-// ========================== MOCK LOGIN =====================================
-
-const MOCK_USER: AuthUser = {
-  id: 1,
-  email: "usuario@arpe.pe.gov.br",
-  name: "Usuário Demo",
-  is_active: true,
-  role: "admin",
-};
-
-function handleMockLogin(credentials: LoginCredentials): AuthUser {
-  // Aceitar qualquer email válido com senha >= 4 chars para demo
-  if (!credentials.email.includes("@") || credentials.password.length < 4) {
-    throw new AuthError("E-mail ou senha incorretos");
-  }
-
-  const mockTokens: AuthTokens = {
-    access_token: `mock-access-${Date.now()}`,
-    refresh_token: `mock-refresh-${Date.now()}`,
-    token_type: "bearer",
-  };
-
-  let role = "admin";
-  if (credentials.email.startsWith("coordenador")) {
-    role = "coordenador";
-  } else if (credentials.email.startsWith("servidor")) {
-    role = "servidor";
-  }
-
-  const mockUser: AuthUser = {
-    ...MOCK_USER,
-    email: credentials.email,
-    name: credentials.email.split("@")[0].replace(/[._-]/g, " "),
-    role: role,
-  };
-
-  saveTokens(mockTokens);
-  saveUser(mockUser);
-  return mockUser;
 }

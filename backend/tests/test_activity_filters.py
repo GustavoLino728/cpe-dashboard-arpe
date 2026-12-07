@@ -15,28 +15,67 @@ from app.domain.projects.activity_filters import (
 
 
 class TestActivityFiltersDomain(unittest.TestCase):
-    def test_parse_month_bounds_supports_iso_br_and_leap_year(self):
+    def test_parse_month_bounds_supports_iso_br_leap_year_and_year_limits(self):
         self.assertIsNone(parse_month_bounds(None))
         self.assertIsNone(parse_month_bounds("   "))
         self.assertEqual(parse_month_bounds("2026-04"), (date(2026, 4, 1), date(2026, 4, 30)))
         self.assertEqual(parse_month_bounds("02/2024"), (date(2024, 2, 1), date(2024, 2, 29)))
-        self.assertEqual(parse_month_bounds("2026-02"), (date(2026, 2, 1), date(2026, 2, 28)))
+        self.assertEqual(parse_month_bounds("1900-01"), (date(1900, 1, 1), date(1900, 1, 31)))
+        self.assertEqual(parse_month_bounds("2100-12"), (date(2100, 12, 1), date(2100, 12, 31)))
 
         with self.assertRaises(ValueError):
             parse_month_bounds("2026-13")
         with self.assertRaises(ValueError):
+            parse_month_bounds("1899-12")
+        with self.assertRaises(ValueError):
+            parse_month_bounds("2101-01")
+        with self.assertRaises(ValueError):
             parse_month_bounds("abril")
 
-    def test_resolve_period_bounds_rejects_inverted_range(self):
+    def test_resolve_period_bounds_with_separate_year_and_optional_month(self):
+        # Somente ano (mês opcional): cobre o ano inteiro
+        self.assertEqual(
+            resolve_period_bounds(ano_inicial=2026, ano_final=2026),
+            (date(2026, 1, 1), date(2026, 12, 31)),
+        )
+        self.assertEqual(
+            resolve_period_bounds(ano_inicial=1900),
+            (date(1900, 1, 1), None),
+        )
+        self.assertEqual(
+            resolve_period_bounds(ano_final=2100),
+            (None, date(2100, 12, 31)),
+        )
+
+        # Ano obrigatório + mês opcional separado
+        self.assertEqual(
+            resolve_period_bounds(mes_inicial="12", ano_inicial=2026),
+            (date(2026, 12, 1), None),
+        )
+        self.assertEqual(
+            resolve_period_bounds(mes_inicial="4", ano_inicial=2026, mes_final="11", ano_final=2026),
+            (date(2026, 4, 1), date(2026, 11, 30)),
+        )
+
+        # Retrocompatibilidade com YYYY-MM e MM/YYYY
         self.assertEqual(
             resolve_period_bounds("2026-04", "11/2026"),
             (date(2026, 4, 1), date(2026, 11, 30)),
         )
-        self.assertEqual(resolve_period_bounds("2026-04", None), (date(2026, 4, 1), None))
-        self.assertEqual(resolve_period_bounds(None, "2026-11"), (None, date(2026, 11, 30)))
 
+        # Mês sem ano deve falhar (ano obrigatório)
         with self.assertRaises(ValueError):
-            resolve_period_bounds("2026-11", "2026-04")
+            resolve_period_bounds(mes_inicial="12")
+        with self.assertRaises(ValueError):
+            resolve_period_bounds(mes_final="05")
+
+        # Ano fora de 1900..2100 e intervalo invertido
+        with self.assertRaises(ValueError):
+            resolve_period_bounds(ano_inicial=1899)
+        with self.assertRaises(ValueError):
+            resolve_period_bounds(ano_final=2101)
+        with self.assertRaises(ValueError):
+            resolve_period_bounds(mes_inicial="12", ano_inicial=2026, mes_final="11", ano_final=2026)
 
     def test_escape_like_term_and_accent_folding(self):
         self.assertEqual(escape_like_term("50%_meta\\a"), "50\\%\\_meta\\\\a")
@@ -81,33 +120,32 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertEqual(classify_effective_status("Em andamento", date(2026, 11, 20), ref), "Atrasado")
         self.assertEqual(classify_effective_status("Concluído", date(2025, 1, 1), ref), "Concluído")
 
-    def test_matches_period_scope_rn04_with_closed_and_open_intervals(self):
-        p_start = date(2026, 4, 1)
-        p_end = date(2026, 11, 30)
+    def test_matches_period_scope_rn04_v2_blocks_november_when_filtering_december(self):
+        dec_start = date(2026, 12, 1)
+        dec_end = date(2026, 12, 31)
 
+        # Sem filtro: exibe inclusive sem datas
         self.assertTrue(matches_period_scope(None, None, None, None))
-        self.assertFalse(matches_period_scope(None, None, p_start, p_end))
+        # Com filtro e sem nenhuma data: exclui
+        self.assertFalse(matches_period_scope(None, None, dec_start, None))
 
-        # Acao A: terminou antes do recorte -> False
-        self.assertFalse(matches_period_scope(date(2026, 1, 10), date(2026, 3, 20), p_start, p_end))
-        # Acao B: cruza o inicio do recorte -> True
-        self.assertTrue(matches_period_scope(date(2026, 2, 1), date(2026, 5, 15), p_start, p_end))
-        # Acao C: vigencia aberta [2026-02-01, +inf) sem prazo final -> True
-        self.assertTrue(matches_period_scope(date(2026, 2, 1), None, p_start, p_end))
-        # Acao D: vigencia aberta com inicio depois do fim do recorte -> False
-        self.assertFalse(matches_period_scope(date(2026, 12, 5), None, p_start, p_end))
-        # Sem start_date, apenas deadline dentro e fora do recorte
-        self.assertTrue(matches_period_scope(None, date(2026, 6, 15), p_start, p_end))
-        self.assertFalse(matches_period_scope(None, date(2026, 12, 1), p_start, p_end))
+        # Regressão reportada: início em Dezembro NÃO deve exibir Novembro (com ou sem prazo final)
+        self.assertFalse(matches_period_scope(date(2026, 11, 15), None, dec_start, None))
+        self.assertFalse(matches_period_scope(date(2026, 11, 15), date(2026, 12, 20), dec_start, None))
+        self.assertFalse(matches_period_scope(date(2026, 11, 15), None, dec_start, dec_end))
 
-        # Apenas period_start informado
-        self.assertTrue(matches_period_scope(date(2026, 2, 1), None, p_start, None))
-        self.assertTrue(matches_period_scope(None, date(2026, 5, 1), p_start, None))
-        self.assertFalse(matches_period_scope(date(2026, 1, 1), date(2026, 3, 31), p_start, None))
+        # Atividades iniciadas em Dezembro (com ou sem prazo final) aparecem normalmente
+        self.assertTrue(matches_period_scope(date(2026, 12, 1), None, dec_start, None))
+        self.assertTrue(matches_period_scope(date(2026, 12, 15), None, dec_start, dec_end))
+        self.assertTrue(matches_period_scope(date(2026, 12, 10), date(2027, 2, 1), dec_start, dec_end))
+
+        # Sem start_date, usa effective_deadline como data âncora
+        self.assertTrue(matches_period_scope(None, date(2026, 12, 20), dec_start, dec_end))
+        self.assertFalse(matches_period_scope(None, date(2026, 11, 30), dec_start, None))
 
         # Apenas period_end informado
-        self.assertTrue(matches_period_scope(date(2026, 2, 1), date(2026, 12, 31), None, p_end))
-        self.assertFalse(matches_period_scope(date(2026, 12, 5), None, None, p_end))
+        self.assertTrue(matches_period_scope(date(2026, 11, 15), None, None, date(2026, 11, 30)))
+        self.assertFalse(matches_period_scope(date(2026, 12, 1), None, None, date(2026, 11, 30)))
 
 
 if __name__ == "__main__":

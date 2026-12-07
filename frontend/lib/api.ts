@@ -165,7 +165,9 @@ export async function fetchPaginatedAtividades(
     mrae = "",
     instrumento = "",
     mes_inicial = "",
+    ano_inicial = "",
     mes_final = "",
+    ano_final = "",
     executor = "",
     coordenadoria = "",
     responsavel = "",
@@ -182,8 +184,18 @@ export async function fetchPaginatedAtividades(
   if (search) params.append("search", search);
   if (mrae && mrae !== "todos") params.append("mrae", mrae);
   if (instrumento && instrumento !== "todos") params.append("instrumento", instrumento);
-  if (mes_inicial) params.append("mes_inicial", mes_inicial);
-  if (mes_final) params.append("mes_final", mes_final);
+  if (ano_inicial) {
+    params.append("ano_inicial", ano_inicial);
+    if (mes_inicial) params.append("mes_inicial", mes_inicial);
+  } else if (mes_inicial && (mes_inicial.includes("-") || mes_inicial.includes("/"))) {
+    params.append("mes_inicial", mes_inicial);
+  }
+  if (ano_final) {
+    params.append("ano_final", ano_final);
+    if (mes_final) params.append("mes_final", mes_final);
+  } else if (mes_final && (mes_final.includes("-") || mes_final.includes("/"))) {
+    params.append("mes_final", mes_final);
+  }
   if (executor && executor !== "todos" && executor !== "todas") {
     params.append("executor", executor);
   } else if (coordenadoria && coordenadoria !== "todas") {

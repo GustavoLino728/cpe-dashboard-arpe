@@ -77,8 +77,10 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
             limit=15,
             mrae="MRAE - I",
             instrumento="Contrato de Concessão",
-            mes_inicial="2026-04",
-            mes_final="2026-11",
+            mes_inicial="4",
+            ano_inicial=2026,
+            mes_final="11",
+            ano_final=2026,
             executor="DSAN",
             status_filter="pending",
             search="filtros de agua",
@@ -97,7 +99,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("mrae - i", items_compiled.params.values())
         self.assertIn("contrato de concessao", items_compiled.params.values())
         self.assertIn("dsan", items_compiled.params.values())
-        self.assertIn("IS NULL", items_sql)
+        self.assertIn("coalesce(activities.start_date", items_sql)
         self.assertIn("activities.id ASC", items_sql)
         self.assertIn(date(2026, 4, 1), items_compiled.params.values())
         self.assertIn(date(2026, 11, 30), items_compiled.params.values())
@@ -195,6 +197,20 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
                 mes_inicial="13/2026",
             )
         self.assertEqual(bad_fmt_ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as month_without_year_ctx:
+            await projects_router.list_paginated_activities(
+                db=db,
+                mes_inicial="12",
+            )
+        self.assertEqual(month_without_year_ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as year_out_of_range_ctx:
+            await projects_router.list_paginated_activities(
+                db=db,
+                ano_inicial=1899,
+            )
+        self.assertEqual(year_out_of_range_ctx.exception.status_code, 400)
 
     async def test_protected_routes_keep_rbac_403_for_servidor(self):
         dep = require_roles("admin", "coordenador")
