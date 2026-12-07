@@ -34,7 +34,9 @@ class ActivityQueryParams:
     mrae: str | None = None
     instrumento: str | None = None
     mes_inicial: str | None = None
+    ano_inicial: int | None = None
     mes_final: str | None = None
+    ano_final: int | None = None
     executor: str | None = None
     coordenadoria: str | None = None
     responsavel: str | None = None
@@ -154,45 +156,19 @@ def build_period_filter_clause(
     effective_deadline,
 ):
     """
-    Traduz RN04 para predicado SQLAlchemy, mantendo vigencia aberta [start_date, +inf)
-    quando o item possui start_date e nao possui effective_deadline.
+    Traduz RN04-v2 para predicado SQLAlchemy usando a data âncora
+    COALESCE(start_date, effective_deadline) dentro de [period_start .. period_end].
     """
     if period_start is None and period_end is None:
         return None
 
-    has_any_date = or_(Activity.start_date.is_not(None), effective_deadline.is_not(None))
-
-    if period_start is not None and period_end is not None:
-        both_present = and_(
-            Activity.start_date.is_not(None),
-            effective_deadline.is_not(None),
-            Activity.start_date <= period_end,
-            effective_deadline >= period_start,
-        )
-        open_end = and_(
-            Activity.start_date.is_not(None),
-            effective_deadline.is_(None),
-            Activity.start_date <= period_end,
-        )
-        only_end = and_(
-            Activity.start_date.is_(None),
-            effective_deadline.is_not(None),
-            effective_deadline >= period_start,
-            effective_deadline <= period_end,
-        )
-        return and_(has_any_date, or_(both_present, open_end, only_end))
-
-    if period_start is not None:
-        return and_(
-            has_any_date,
-            or_(
-                and_(effective_deadline.is_(None), Activity.start_date.is_not(None)),
-                and_(effective_deadline.is_not(None), effective_deadline >= period_start),
-            ),
-        )
-
     anchor_date = func.coalesce(Activity.start_date, effective_deadline)
-    return and_(has_any_date, anchor_date <= period_end)
+    conditions = [anchor_date.is_not(None)]
+    if period_start is not None:
+        conditions.append(anchor_date >= period_start)
+    if period_end is not None:
+        conditions.append(anchor_date <= period_end)
+    return and_(*conditions)
 
 
 def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tuple]:
@@ -248,7 +224,12 @@ def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tup
             )
         )
 
-    period_start, period_end = resolve_period_bounds(params.mes_inicial, params.mes_final)
+    period_start, period_end = resolve_period_bounds(
+        mes_inicial=params.mes_inicial,
+        mes_final=params.mes_final,
+        ano_inicial=params.ano_inicial,
+        ano_final=params.ano_final,
+    )
     period_clause = build_period_filter_clause(period_start, period_end, effective_deadline)
     if period_clause is not None:
         clauses.append(period_clause)
