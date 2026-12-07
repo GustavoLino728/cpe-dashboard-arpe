@@ -7,6 +7,8 @@ import {
   ActivityFiltersSidebar,
   ActiveFilterChips,
   ActiveFilterChipItem,
+  MONTH_OPTIONS,
+  isValidFilterYear,
 } from "@/components/atividades/ActivityFiltersSidebar";
 import { ActivitySummaryStrip } from "@/components/atividades/ActivitySummaryStrip";
 import {
@@ -23,10 +25,38 @@ const STATUS_LABELS: Record<string, string> = {
   late: "Atrasado",
 };
 
-function formatMonthLabel(isoMonth: string): string {
-  const [year, month] = isoMonth.split("-");
-  if (!year || !month) return isoMonth;
-  return `${month}/${year}`;
+const MONTH_NAME_BY_VALUE: Record<string, string> = Object.fromEntries(
+  MONTH_OPTIONS.map((m) => [m.value, m.label])
+);
+
+function parseLegacyPeriodParam(
+  rawMonth: string | null,
+  rawYear: string | null
+): { ano: string; mes: string } {
+  const year = (rawYear || "").trim();
+  const month = (rawMonth || "").trim();
+
+  if (year) {
+    const cleanMonth = month ? String(Number.parseInt(month, 10) || "") : "";
+    return { ano: year, mes: cleanMonth };
+  }
+
+  if (month.includes("-")) {
+    const [y, m] = month.split("-");
+    return {
+      ano: (y || "").trim(),
+      mes: m ? String(Number.parseInt(m, 10) || "") : "",
+    };
+  }
+
+  return { ano: "", mes: "" };
+}
+
+function formatPeriodChipLabel(prefix: string, ano: string, mes: string): string {
+  if (mes && MONTH_NAME_BY_VALUE[mes]) {
+    return `${prefix}: ${MONTH_NAME_BY_VALUE[mes]}/${ano}`;
+  }
+  return `${prefix}: ${ano}`;
 }
 
 export default function AtividadesPage() {
@@ -37,8 +67,19 @@ export default function AtividadesPage() {
   // Fonte única de verdade via URL (compartilhável e reativa a cliques vindos da Visão geral)
   const selectedMrae = searchParams.get("mrae") || "todos";
   const selectedInstrumento = searchParams.get("instrumento") || "todos";
-  const mesInicial = searchParams.get("mes_inicial") || "";
-  const mesFinal = searchParams.get("mes_final") || "";
+  const parsedStart = parseLegacyPeriodParam(
+    searchParams.get("mes_inicial"),
+    searchParams.get("ano_inicial")
+  );
+  const parsedEnd = parseLegacyPeriodParam(
+    searchParams.get("mes_final"),
+    searchParams.get("ano_final")
+  );
+  const urlAnoInicial = parsedStart.ano;
+  const selectedMesInicial = parsedStart.mes;
+  const urlAnoFinal = parsedEnd.ano;
+  const selectedMesFinal = parsedEnd.mes;
+
   const selectedExecutor =
     searchParams.get("executor") || searchParams.get("coordenadoria") || "todos";
   const selectedProject = searchParams.get("project") || "todos";
@@ -51,6 +92,8 @@ export default function AtividadesPage() {
 
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
+  const [anoInicialInput, setAnoInicialInput] = useState(urlAnoInicial);
+  const [anoFinalInput, setAnoFinalInput] = useState(urlAnoFinal);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [atividades, setAtividades] = useState<Atividade[]>([]);
@@ -90,8 +133,10 @@ export default function AtividadesPage() {
       const merged = {
         mrae: overrides.mrae ?? selectedMrae,
         instrumento: overrides.instrumento ?? selectedInstrumento,
-        mes_inicial: overrides.mes_inicial ?? mesInicial,
-        mes_final: overrides.mes_final ?? mesFinal,
+        ano_inicial: overrides.ano_inicial ?? urlAnoInicial,
+        mes_inicial: overrides.mes_inicial ?? selectedMesInicial,
+        ano_final: overrides.ano_final ?? urlAnoFinal,
+        mes_final: overrides.mes_final ?? selectedMesFinal,
         executor: overrides.executor ?? selectedExecutor,
         project: overrides.project ?? selectedProject,
         status: overrides.status ?? selectedStatus,
@@ -103,8 +148,14 @@ export default function AtividadesPage() {
       if (merged.mrae && merged.mrae !== "todos") next.set("mrae", merged.mrae);
       if (merged.instrumento && merged.instrumento !== "todos")
         next.set("instrumento", merged.instrumento);
-      if (merged.mes_inicial) next.set("mes_inicial", merged.mes_inicial);
-      if (merged.mes_final) next.set("mes_final", merged.mes_final);
+      if (merged.ano_inicial && isValidFilterYear(merged.ano_inicial)) {
+        next.set("ano_inicial", merged.ano_inicial);
+        if (merged.mes_inicial) next.set("mes_inicial", merged.mes_inicial);
+      }
+      if (merged.ano_final && isValidFilterYear(merged.ano_final)) {
+        next.set("ano_final", merged.ano_final);
+        if (merged.mes_final) next.set("mes_final", merged.mes_final);
+      }
       if (merged.executor && merged.executor !== "todos" && merged.executor !== "todas")
         next.set("executor", merged.executor);
       if (merged.project && merged.project !== "todos")
@@ -123,8 +174,10 @@ export default function AtividadesPage() {
       router,
       selectedMrae,
       selectedInstrumento,
-      mesInicial,
-      mesFinal,
+      urlAnoInicial,
+      selectedMesInicial,
+      urlAnoFinal,
+      selectedMesFinal,
       selectedExecutor,
       selectedProject,
       selectedStatus,
@@ -148,8 +201,10 @@ export default function AtividadesPage() {
         search: activityIdParam ? "" : debouncedSearch,
         mrae: selectedMrae,
         instrumento: selectedInstrumento,
-        mes_inicial: mesInicial,
-        mes_final: mesFinal,
+        ano_inicial: urlAnoInicial,
+        mes_inicial: urlAnoInicial ? selectedMesInicial : "",
+        ano_final: urlAnoFinal,
+        mes_final: urlAnoFinal ? selectedMesFinal : "",
         executor: selectedExecutor,
         project: selectedProject,
         status: selectedStatus,
@@ -194,8 +249,10 @@ export default function AtividadesPage() {
     debouncedSearch,
     selectedMrae,
     selectedInstrumento,
-    mesInicial,
-    mesFinal,
+    urlAnoInicial,
+    selectedMesInicial,
+    urlAnoFinal,
+    selectedMesFinal,
     selectedExecutor,
     selectedProject,
     selectedStatus,
@@ -206,9 +263,48 @@ export default function AtividadesPage() {
     reloadNonce,
   ]);
 
+  const handleAnoInicialChange = useCallback(
+    (rawVal: string) => {
+      const cleaned = rawVal.replace(/[^\d]/g, "").slice(0, 4);
+      setAnoInicialInput(cleaned);
+      if (!cleaned) {
+        updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
+      } else if (isValidFilterYear(cleaned)) {
+        updateUrlFilters({ ano_inicial: cleaned });
+      }
+    },
+    [updateUrlFilters]
+  );
+
+  const handleAnoFinalChange = useCallback(
+    (rawVal: string) => {
+      const cleaned = rawVal.replace(/[^\d]/g, "").slice(0, 4);
+      setAnoFinalInput(cleaned);
+      if (!cleaned) {
+        updateUrlFilters({ ano_final: "", mes_final: "" });
+      } else if (isValidFilterYear(cleaned)) {
+        updateUrlFilters({ ano_final: cleaned });
+      }
+    },
+    [updateUrlFilters]
+  );
+
+  const handleClearPeriod = useCallback(() => {
+    setAnoInicialInput("");
+    setAnoFinalInput("");
+    updateUrlFilters({
+      ano_inicial: "",
+      mes_inicial: "",
+      ano_final: "",
+      mes_final: "",
+    });
+  }, [updateUrlFilters]);
+
   const resetFilters = useCallback(() => {
     setSearchInput("");
     setDebouncedSearch("");
+    setAnoInicialInput("");
+    setAnoFinalInput("");
     setPage(1);
     router.replace(pathname, { scroll: false });
   }, [pathname, router]);
@@ -234,18 +330,24 @@ export default function AtividadesPage() {
         onRemove: () => updateUrlFilters({ instrumento: "todos" }),
       });
     }
-    if (mesInicial) {
+    if (urlAnoInicial) {
       chips.push({
-        key: "mes_inicial",
-        label: `Mês inicial: ${formatMonthLabel(mesInicial)}`,
-        onRemove: () => updateUrlFilters({ mes_inicial: "" }),
+        key: "periodo_inicial",
+        label: formatPeriodChipLabel("Início", urlAnoInicial, selectedMesInicial),
+        onRemove: () => {
+          setAnoInicialInput("");
+          updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
+        },
       });
     }
-    if (mesFinal) {
+    if (urlAnoFinal) {
       chips.push({
-        key: "mes_final",
-        label: `Mês final: ${formatMonthLabel(mesFinal)}`,
-        onRemove: () => updateUrlFilters({ mes_final: "" }),
+        key: "periodo_final",
+        label: formatPeriodChipLabel("Fim", urlAnoFinal, selectedMesFinal),
+        onRemove: () => {
+          setAnoFinalInput("");
+          updateUrlFilters({ ano_final: "", mes_final: "" });
+        },
       });
     }
     if (selectedExecutor !== "todos" && selectedExecutor !== "todas") {
@@ -298,8 +400,10 @@ export default function AtividadesPage() {
   }, [
     selectedMrae,
     selectedInstrumento,
-    mesInicial,
-    mesFinal,
+    urlAnoInicial,
+    selectedMesInicial,
+    urlAnoFinal,
+    selectedMesFinal,
     selectedExecutor,
     selectedStatus,
     selectedPrazo,
@@ -309,7 +413,11 @@ export default function AtividadesPage() {
     updateUrlFilters,
   ]);
 
-  const hasActiveFilters = activeChips.length > 0 || Boolean(activityIdParam);
+  const hasActiveFilters =
+    activeChips.length > 0 ||
+    Boolean(activityIdParam) ||
+    Boolean(anoInicialInput) ||
+    Boolean(anoFinalInput);
 
   if (error && !loading) {
     return (
@@ -320,12 +428,22 @@ export default function AtividadesPage() {
           <br />
           <span className="text-[12px] text-ink-soft/70">{error}</span>
         </p>
-        <button
-          onClick={() => setReloadNonce((n) => n + 1)}
-          className="flex items-center gap-2 font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/90 active:scale-[0.98] transition-all duration-150 shadow-sm"
-        >
-          <RefreshCw className="w-4 h-4" /> Tentar novamente
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="flex items-center gap-2 font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/90 active:scale-[0.98] transition-all duration-150 shadow-sm"
+          >
+            <RefreshCw className="w-4 h-4" /> Tentar novamente
+          </button>
+          {hasActiveFilters && (
+            <button
+              onClick={resetFilters}
+              className="font-sans text-[13px] font-semibold text-teal border border-teal/30 rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/5 transition-colors"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -338,8 +456,10 @@ export default function AtividadesPage() {
           search: searchInput,
           mrae: selectedMrae,
           instrumento: selectedInstrumento,
-          mesInicial,
-          mesFinal,
+          anoInicial: anoInicialInput,
+          mesInicial: selectedMesInicial,
+          anoFinal: anoFinalInput,
+          mesFinal: selectedMesFinal,
           executor: selectedExecutor,
           status: selectedStatus,
           prazo: selectedPrazo,
@@ -353,8 +473,11 @@ export default function AtividadesPage() {
         onSearchChange={handleSearchChange}
         onMraeChange={(val) => updateUrlFilters({ mrae: val })}
         onInstrumentoChange={(val) => updateUrlFilters({ instrumento: val })}
+        onAnoInicialChange={handleAnoInicialChange}
         onMesInicialChange={(val) => updateUrlFilters({ mes_inicial: val })}
+        onAnoFinalChange={handleAnoFinalChange}
         onMesFinalChange={(val) => updateUrlFilters({ mes_final: val })}
+        onClearPeriod={handleClearPeriod}
         onExecutorChange={(val) => updateUrlFilters({ executor: val })}
         onStatusChange={(val) => updateUrlFilters({ status: val })}
         onClearAll={resetFilters}
