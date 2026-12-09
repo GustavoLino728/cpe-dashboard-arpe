@@ -51,6 +51,7 @@ async def _run_deadline_check(
         "skipped_no_recipients": 0,
         "notifications_created": 0,
         "emails_sent": 0,
+        "emails_failed": 0,
     }
 
     activities_result = await db.execute(
@@ -130,55 +131,94 @@ async def _run_deadline_check(
             metrics["skipped_no_recipients"] += 1
             continue
 
-        alert_log = ActivityAlertLog(
-            activity_id=activity.id,
-            milestone=spec.milestone,
-            target_date=spec.target_date,
-        )
-        db.add(alert_log)
-        for user in matched_users:
-            db.add(
-                Notification(
-                    user_id=user.id,
-                    title=spec.title,
-                    content=spec.content,
-                    activity_id=activity.id,
-                    type=spec.msg_type,
-                )
-            )
-
-        try:
-            await db.commit()
-        except IntegrityError:
-            await db.rollback()
-            metrics["skipped_duplicate"] += 1
-            continue
-
-        sent_keys.add(dedup_key)
-        metrics["alerts_sent"] += 1
-        metrics["notifications_created"] += len(matched_users)
-
         user_by_email = {
             u.email.strip().lower(): u for u in matched_users if u.email
         }
         subject = f"[CPE - ARPE] {spec.title}"
 
-        for recipient_email in unique_emails:
-            matched_user = user_by_email.get(recipient_email.lower())
-            email_html = build_deadline_email_html(
-                title=spec.title,
-                content=spec.content,
-                description=activity.description,
-                status=activity.status,
+        async def _dispatch_emails() -> tuple[int, int]:
+            sent_count = 0
+            failed_count = 0
+            for recipient_email in unique_emails:
+                matched_user = user_by_email.get(recipient_email.lower())
+                email_html = build_deadline_email_html(
+                    title=spec.title,
+                    content=spec.content,
+                    description=activity.description,
+                    status=activity.status,
+                    target_date=spec.target_date,
+                    sei_number=activity.sei_number,
+                    departments=normalized_depts,
+                    mrae=activity.mrae,
+                    instrument=activity.instrument,
+                    recipient_name=matched_user.name if matched_user else None,
+                )
+                delivery = await asyncio.to_thread(
+                    send_email, recipient_email, subject, email_html
+                )
+                if delivery:
+                    sent_count += 1
+                else:
+                    failed_count += 1
+            return sent_count, failed_count
+
+        if matched_users:
+            alert_log = ActivityAlertLog(
+                activity_id=activity.id,
+                milestone=spec.milestone,
                 target_date=spec.target_date,
-                sei_number=activity.sei_number,
-                departments=normalized_depts,
-                mrae=activity.mrae,
-                instrument=activity.instrument,
-                recipient_name=matched_user.name if matched_user else None,
             )
-            await asyncio.to_thread(send_email, recipient_email, subject, email_html)
-            metrics["emails_sent"] += 1
+            db.add(alert_log)
+            for user in matched_users:
+                db.add(
+                    Notification(
+                        user_id=user.id,
+                        title=spec.title,
+                        content=spec.content,
+                        activity_id=activity.id,
+                        type=spec.msg_type,
+                    )
+                )
+
+            try:
+                await db.commit()
+            except IntegrityError:
+                await db.rollback()
+                metrics["skipped_duplicate"] += 1
+                continue
+
+            sent_keys.add(dedup_key)
+            metrics["alerts_sent"] += 1
+            metrics["notifications_created"] += len(matched_users)
+
+            sent_count, failed_count = await _dispatch_emails()
+            metrics["emails_sent"] += sent_count
+            metrics["emails_failed"] += failed_count
+        else:
+            # Sem usuários no sino (apenas e-mails de coordenadoria):
+            # só grava deduplicação se pelo menos 1 e-mail for efetivamente entregue.
+            sent_count, failed_count = await _dispatch_emails()
+            metrics["emails_sent"] += sent_count
+            metrics["emails_failed"] += failed_count
+            if sent_count == 0:
+                continue
+
+            db.add(
+                ActivityAlertLog(
+                    activity_id=activity.id,
+                    milestone=spec.milestone,
+                    target_date=spec.target_date,
+                )
+            )
+            try:
+                await db.commit()
+            except IntegrityError:
+                await db.rollback()
+                metrics["skipped_duplicate"] += 1
+                continue
+
+            sent_keys.add(dedup_key)
+            metrics["alerts_sent"] += 1
 
     return metrics
 
@@ -202,7 +242,8 @@ async def check_deadlines_job(
 
         logger.info(
             "📬 Checagem de prazos concluída (%s): checked=%s alerts_sent=%s "
-            "skipped_duplicate=%s skipped_no_recipients=%s notifications=%s emails=%s",
+            "skipped_duplicate=%s skipped_no_recipients=%s notifications=%s "
+            "emails_sent=%s emails_failed=%s",
             today_recife.isoformat(),
             metrics["checked"],
             metrics["alerts_sent"],
@@ -210,6 +251,7 @@ async def check_deadlines_job(
             metrics["skipped_no_recipients"],
             metrics["notifications_created"],
             metrics["emails_sent"],
+            metrics["emails_failed"],
         )
         return metrics
 

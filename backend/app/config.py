@@ -40,7 +40,9 @@ class Settings(BaseSettings):
     cookie_httponly: bool = True
     cookie_samesite: str = "lax"
 
-    # SMTP
+    # Email — Brevo HTTP API (recomendado no Render Free, porta 443) + fallback SMTP
+    brevo_api_key: str | None = None
+    email_sender_name: str = "CPE - ARPE"
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
