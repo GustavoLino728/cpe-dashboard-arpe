@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr
 
 
 class NotificationOut(BaseModel):
@@ -19,3 +19,24 @@ class NotificationOut(BaseModel):
 
 class UnreadCountOut(BaseModel):
     count: int
+
+
+class TestEmailIn(BaseModel):
+    to_email: EmailStr | None = None
+
+
+class TestEmailOut(BaseModel):
+    status: str
+    provider: str
+    to_email: str
+    message_id: str | None = None
+
+
+class DeadlineCheckOut(BaseModel):
+    checked: int
+    alerts_sent: int
+    skipped_duplicate: int
+    skipped_no_recipients: int
+    notifications_created: int
+    emails_sent: int
+    emails_failed: int
