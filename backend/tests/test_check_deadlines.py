@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.core.email import EmailDeliveryResult
 from app.domain.activities.models import Activity
 from app.domain.coordenadorias.models import Coordenadoria
 from app.domain.users.models import User
@@ -150,6 +151,51 @@ class TestCheckDeadlinesAndScheduler(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second_summary["skipped_duplicate"], 4)
         self.assertEqual(second_summary["emails_sent"], 0)
         self.assertEqual(mock_send_email_2.call_count, 0)
+
+    async def test_coordination_only_failure_does_not_burn_dedup_log(self):
+        ref = date(2026, 12, 7)
+        activity = Activity(
+            id=uuid4(),
+            project_id=uuid4(),
+            description="Pagamento DAF atrasado",
+            status="A Iniciar",
+            department=["DAF"],
+            deadline=date(2026, 11, 22),
+        )
+        coord_daf = Coordenadoria(
+            id=uuid4(),
+            name="DAF",
+            emails=["luiz@example.com"],
+        )
+
+        db = AsyncMock()
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+        db.rollback = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _FakeScalarResult([activity]),
+                _FakeScalarResult([]),
+                _FakeScalarResult([coord_daf]),
+                _FakeRowsResult([]),
+            ]
+        )
+
+        failed = EmailDeliveryResult(
+            sent=False,
+            provider="smtp",
+            to_email="luiz@example.com",
+            error="Connection timed out",
+        )
+        with patch.object(check_deadlines, "send_email", return_value=failed):
+            summary = await check_deadlines.check_deadlines_job(
+                reference_date=ref, db_session=db
+            )
+
+        self.assertEqual(summary["alerts_sent"], 0)
+        self.assertEqual(summary["emails_sent"], 0)
+        self.assertEqual(summary["emails_failed"], 1)
+        db.commit.assert_not_awaited()
 
     def test_configure_deadline_scheduler_uses_recife_0600_and_1130_without_auto_sync(self):
         scheduler = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
