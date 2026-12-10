@@ -3,7 +3,7 @@ import re
 import unicodedata
 from datetime import date
 
-MIN_FILTER_YEAR = 1900
+MIN_FILTER_YEAR = 2024
 MAX_FILTER_YEAR = 2100
 
 _ISO_MONTH_RE = re.compile(r"^(\d{4})-(\d{1,2})$")
@@ -99,7 +99,7 @@ def resolve_period_bounds(
 ) -> tuple[date | None, date | None]:
     """
     Resolve os limites [data_inicial, data_final] aceitando:
-    - Campos separados: ano_inicial/ano_final obrigatorios (1900..2100) + mes opcional (1..12);
+    - Campos separados: ano_inicial/ano_final obrigatorios (2024..2100) + mes opcional (1..12);
     - Retrocompatibilidade com mes_inicial/mes_final em 'YYYY-MM' ou 'MM/YYYY'.
     """
     period_start = _resolve_single_period_bound(

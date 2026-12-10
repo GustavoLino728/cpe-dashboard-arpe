@@ -20,13 +20,13 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertIsNone(parse_month_bounds("   "))
         self.assertEqual(parse_month_bounds("2026-04"), (date(2026, 4, 1), date(2026, 4, 30)))
         self.assertEqual(parse_month_bounds("02/2024"), (date(2024, 2, 1), date(2024, 2, 29)))
-        self.assertEqual(parse_month_bounds("1900-01"), (date(1900, 1, 1), date(1900, 1, 31)))
+        self.assertEqual(parse_month_bounds("2024-01"), (date(2024, 1, 1), date(2024, 1, 31)))
         self.assertEqual(parse_month_bounds("2100-12"), (date(2100, 12, 1), date(2100, 12, 31)))
 
         with self.assertRaises(ValueError):
             parse_month_bounds("2026-13")
         with self.assertRaises(ValueError):
-            parse_month_bounds("1899-12")
+            parse_month_bounds("2023-12")
         with self.assertRaises(ValueError):
             parse_month_bounds("2101-01")
         with self.assertRaises(ValueError):
@@ -39,8 +39,8 @@ class TestActivityFiltersDomain(unittest.TestCase):
             (date(2026, 1, 1), date(2026, 12, 31)),
         )
         self.assertEqual(
-            resolve_period_bounds(ano_inicial=1900),
-            (date(1900, 1, 1), None),
+            resolve_period_bounds(ano_inicial=2024),
+            (date(2024, 1, 1), None),
         )
         self.assertEqual(
             resolve_period_bounds(ano_final=2100),
@@ -69,9 +69,9 @@ class TestActivityFiltersDomain(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve_period_bounds(mes_final="05")
 
-        # Ano fora de 1900..2100 e intervalo invertido
+        # Ano fora de 2024..2100 e intervalo invertido
         with self.assertRaises(ValueError):
-            resolve_period_bounds(ano_inicial=1899)
+            resolve_period_bounds(ano_inicial=2023)
         with self.assertRaises(ValueError):
             resolve_period_bounds(ano_final=2101)
         with self.assertRaises(ValueError):

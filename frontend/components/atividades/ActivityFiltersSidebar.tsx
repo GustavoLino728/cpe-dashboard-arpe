@@ -3,7 +3,7 @@
 import React from "react";
 import { Filter, RotateCcw, Search, X } from "lucide-react";
 
-export const MIN_FILTER_YEAR = 1900;
+export const MIN_FILTER_YEAR = 2024;
 export const MAX_FILTER_YEAR = 2100;
 
 export const MONTH_OPTIONS = [
@@ -273,7 +273,7 @@ export function ActivityFiltersSidebar({
         </select>
       </div>
 
-      {/* Período separado: Ano obrigatório (1900..2100) + Mês opcional */}
+      {/* Período separado: Ano obrigatório (2024..2100) + Mês opcional */}
       <div className="flex flex-col gap-2.5 pt-1 border-t border-line/30">
         <div className="flex items-center justify-between">
           <span className="font-display font-semibold text-[12px] text-ink-soft">
@@ -340,7 +340,7 @@ export function ActivityFiltersSidebar({
                 title={
                   startYearValid
                     ? "Mês inicial (opcional)"
-                    : "Informe um ano inicial válido (1900 a 2100) primeiro"
+                    : `Informe um ano inicial válido (${MIN_FILTER_YEAR} a ${MAX_FILTER_YEAR}) primeiro`
                 }
                 className={selectClassName}
               >
@@ -421,7 +421,7 @@ export function ActivityFiltersSidebar({
                 title={
                   endYearValid
                     ? "Mês final (opcional)"
-                    : "Informe um ano final válido (1900 a 2100) primeiro"
+                    : `Informe um ano final válido (${MIN_FILTER_YEAR} a ${MAX_FILTER_YEAR}) primeiro`
                 }
                 className={selectClassName}
               >

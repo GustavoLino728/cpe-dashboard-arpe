@@ -210,7 +210,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as year_out_of_range_ctx:
             await projects_router.list_paginated_activities(
                 db=db,
-                ano_inicial=1899,
+                ano_inicial=2023,
             )
         self.assertEqual(year_out_of_range_ctx.exception.status_code, 400)
 
