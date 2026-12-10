@@ -8,6 +8,7 @@ import {
   ActiveFilterChips,
   ActiveFilterChipItem,
   MONTH_OPTIONS,
+  isPeriodRangeInverted,
   isValidFilterYear,
 } from "@/components/atividades/ActivityFiltersSidebar";
 import { ActivitySummaryStrip } from "@/components/atividades/ActivitySummaryStrip";
@@ -17,6 +18,14 @@ import {
   Atividade,
 } from "@/lib/api";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+
+const EMPTY_KPIS: ActivityKpis = {
+  total: 0,
+  concluidas: 0,
+  atrasadas: 0,
+  em_andamento: 0,
+  a_iniciar: 0,
+};
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "A Iniciar",
@@ -90,20 +99,27 @@ export default function AtividadesPage() {
   const urlSearch =
     searchParams.get("search") || searchParams.get("activity_search") || "";
 
-  const [searchInput, setSearchInput] = useState(urlSearch);
+  const [searchDraft, setSearchDraft] = useState<string | null>(null);
+  const searchInput = searchDraft ?? urlSearch;
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
-  const [anoInicialInput, setAnoInicialInput] = useState(urlAnoInicial);
-  const [anoFinalInput, setAnoFinalInput] = useState(urlAnoFinal);
+  const [anoInicialDraft, setAnoInicialDraft] = useState<string | null>(null);
+  const [mesInicialDraft, setMesInicialDraft] = useState<string | null>(null);
+  const [anoFinalDraft, setAnoFinalDraft] = useState<string | null>(null);
+  const [mesFinalDraft, setMesFinalDraft] = useState<string | null>(null);
+  const anoInicialInput = anoInicialDraft ?? urlAnoInicial;
+  const mesInicialInput = mesInicialDraft ?? selectedMesInicial;
+  const anoFinalInput = anoFinalDraft ?? urlAnoFinal;
+  const mesFinalInput = mesFinalDraft ?? selectedMesFinal;
+  const periodInverted = isPeriodRangeInverted(
+    anoInicialInput,
+    mesInicialInput,
+    anoFinalInput,
+    mesFinalInput
+  );
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [atividades, setAtividades] = useState<Atividade[]>([]);
-  const [kpis, setKpis] = useState<ActivityKpis>({
-    total: 0,
-    concluidas: 0,
-    atrasadas: 0,
-    em_andamento: 0,
-    a_iniciar: 0,
-  });
+  const [kpis, setKpis] = useState<ActivityKpis>(EMPTY_KPIS);
   const [mraes, setMraes] = useState<string[]>([]);
   const [instrumentos, setInstrumentos] = useState<string[]>([]);
   const [executores, setExecutores] = useState<string[]>([]);
@@ -188,6 +204,11 @@ export default function AtividadesPage() {
   );
 
   useEffect(() => {
+    if (periodInverted) {
+      latestRequestId.current += 1;
+      return;
+    }
+
     const requestId = latestRequestId.current + 1;
     latestRequestId.current = requestId;
 
@@ -253,6 +274,7 @@ export default function AtividadesPage() {
     selectedMesInicial,
     urlAnoFinal,
     selectedMesFinal,
+    periodInverted,
     selectedExecutor,
     selectedProject,
     selectedStatus,
@@ -266,12 +288,36 @@ export default function AtividadesPage() {
   const handleAnoInicialChange = useCallback(
     (rawVal: string) => {
       const cleaned = rawVal.replace(/[^\d]/g, "").slice(0, 4);
-      setAnoInicialInput(cleaned);
-      if (!cleaned) {
-        updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
-      } else if (isValidFilterYear(cleaned)) {
-        updateUrlFilters({ ano_inicial: cleaned });
+      const preservedMonth = mesInicialDraft ?? selectedMesInicial;
+
+      if (isValidFilterYear(cleaned)) {
+        setAnoInicialDraft(null);
+        setMesInicialDraft(null);
+        updateUrlFilters({
+          ano_inicial: cleaned,
+          mes_inicial: preservedMonth,
+        });
+      } else {
+        setAnoInicialDraft(cleaned);
+        setMesInicialDraft(preservedMonth);
+        if (urlAnoInicial) {
+          updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
+        }
       }
+    },
+    [mesInicialDraft, selectedMesInicial, updateUrlFilters, urlAnoInicial]
+  );
+
+  const handleClearAnoInicial = useCallback(() => {
+    setAnoInicialDraft(null);
+    setMesInicialDraft(null);
+    updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
+  }, [updateUrlFilters]);
+
+  const handleMesInicialChange = useCallback(
+    (val: string) => {
+      setMesInicialDraft(null);
+      updateUrlFilters({ mes_inicial: val });
     },
     [updateUrlFilters]
   );
@@ -279,19 +325,45 @@ export default function AtividadesPage() {
   const handleAnoFinalChange = useCallback(
     (rawVal: string) => {
       const cleaned = rawVal.replace(/[^\d]/g, "").slice(0, 4);
-      setAnoFinalInput(cleaned);
-      if (!cleaned) {
-        updateUrlFilters({ ano_final: "", mes_final: "" });
-      } else if (isValidFilterYear(cleaned)) {
-        updateUrlFilters({ ano_final: cleaned });
+      const preservedMonth = mesFinalDraft ?? selectedMesFinal;
+
+      if (isValidFilterYear(cleaned)) {
+        setAnoFinalDraft(null);
+        setMesFinalDraft(null);
+        updateUrlFilters({
+          ano_final: cleaned,
+          mes_final: preservedMonth,
+        });
+      } else {
+        setAnoFinalDraft(cleaned);
+        setMesFinalDraft(preservedMonth);
+        if (urlAnoFinal) {
+          updateUrlFilters({ ano_final: "", mes_final: "" });
+        }
       }
+    },
+    [mesFinalDraft, selectedMesFinal, updateUrlFilters, urlAnoFinal]
+  );
+
+  const handleClearAnoFinal = useCallback(() => {
+    setAnoFinalDraft(null);
+    setMesFinalDraft(null);
+    updateUrlFilters({ ano_final: "", mes_final: "" });
+  }, [updateUrlFilters]);
+
+  const handleMesFinalChange = useCallback(
+    (val: string) => {
+      setMesFinalDraft(null);
+      updateUrlFilters({ mes_final: val });
     },
     [updateUrlFilters]
   );
 
   const handleClearPeriod = useCallback(() => {
-    setAnoInicialInput("");
-    setAnoFinalInput("");
+    setAnoInicialDraft(null);
+    setMesInicialDraft(null);
+    setAnoFinalDraft(null);
+    setMesFinalDraft(null);
     updateUrlFilters({
       ano_inicial: "",
       mes_inicial: "",
@@ -301,18 +373,26 @@ export default function AtividadesPage() {
   }, [updateUrlFilters]);
 
   const resetFilters = useCallback(() => {
-    setSearchInput("");
+    setSearchDraft(null);
     setDebouncedSearch("");
-    setAnoInicialInput("");
-    setAnoFinalInput("");
+    setAnoInicialDraft(null);
+    setMesInicialDraft(null);
+    setAnoFinalDraft(null);
+    setMesFinalDraft(null);
     setPage(1);
     router.replace(pathname, { scroll: false });
   }, [pathname, router]);
 
-  const handleSearchChange = useCallback((val: string) => {
-    setSearchInput(val);
-    setPage(1);
-  }, []);
+  const handleSearchChange = useCallback(
+    (val: string) => {
+      setSearchDraft(val);
+      setPage(1);
+      if (!val.trim() && urlSearch) {
+        updateUrlFilters({ search: "" });
+      }
+    },
+    [updateUrlFilters, urlSearch]
+  );
 
   const activeChips = useMemo<ActiveFilterChipItem[]>(() => {
     const chips: ActiveFilterChipItem[] = [];
@@ -334,20 +414,14 @@ export default function AtividadesPage() {
       chips.push({
         key: "periodo_inicial",
         label: formatPeriodChipLabel("Início", urlAnoInicial, selectedMesInicial),
-        onRemove: () => {
-          setAnoInicialInput("");
-          updateUrlFilters({ ano_inicial: "", mes_inicial: "" });
-        },
+        onRemove: handleClearAnoInicial,
       });
     }
     if (urlAnoFinal) {
       chips.push({
         key: "periodo_final",
         label: formatPeriodChipLabel("Fim", urlAnoFinal, selectedMesFinal),
-        onRemove: () => {
-          setAnoFinalInput("");
-          updateUrlFilters({ ano_final: "", mes_final: "" });
-        },
+        onRemove: handleClearAnoFinal,
       });
     }
     if (selectedExecutor !== "todos" && selectedExecutor !== "todas") {
@@ -390,7 +464,7 @@ export default function AtividadesPage() {
         key: "search",
         label: `Busca: "${searchInput.trim()}"`,
         onRemove: () => {
-          setSearchInput("");
+          setSearchDraft(null);
           setDebouncedSearch("");
           updateUrlFilters({ search: "" });
         },
@@ -410,6 +484,8 @@ export default function AtividadesPage() {
     selectedProject,
     selectedResponsavel,
     searchInput,
+    handleClearAnoInicial,
+    handleClearAnoFinal,
     updateUrlFilters,
   ]);
 
@@ -417,36 +493,15 @@ export default function AtividadesPage() {
     activeChips.length > 0 ||
     Boolean(activityIdParam) ||
     Boolean(anoInicialInput) ||
-    Boolean(anoFinalInput);
+    Boolean(mesInicialInput) ||
+    Boolean(anoFinalInput) ||
+    Boolean(mesFinalInput);
 
-  if (error && !loading) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-4 py-20">
-        <AlertTriangle className="w-10 h-10 text-rose-500" />
-        <p className="text-[14px] text-ink-soft text-center max-w-md">
-          Não foi possível carregar as atividades.
-          <br />
-          <span className="text-[12px] text-ink-soft/70">{error}</span>
-        </p>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setReloadNonce((n) => n + 1)}
-            className="flex items-center gap-2 font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/90 active:scale-[0.98] transition-all duration-150 shadow-sm"
-          >
-            <RefreshCw className="w-4 h-4" /> Tentar novamente
-          </button>
-          {hasActiveFilters && (
-            <button
-              onClick={resetFilters}
-              className="font-sans text-[13px] font-semibold text-teal border border-teal/30 rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/5 transition-colors"
-            >
-              Limpar filtros
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const effectiveLoading = periodInverted ? false : loading;
+  const effectiveError = periodInverted ? null : error;
+  const effectiveAtividades = periodInverted ? [] : atividades;
+  const effectiveTotal = periodInverted ? 0 : total;
+  const effectiveKpis = periodInverted ? EMPTY_KPIS : kpis;
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 items-start">
@@ -457,9 +512,9 @@ export default function AtividadesPage() {
           mrae: selectedMrae,
           instrumento: selectedInstrumento,
           anoInicial: anoInicialInput,
-          mesInicial: selectedMesInicial,
+          mesInicial: mesInicialInput,
           anoFinal: anoFinalInput,
-          mesFinal: selectedMesFinal,
+          mesFinal: mesFinalInput,
           executor: selectedExecutor,
           status: selectedStatus,
           prazo: selectedPrazo,
@@ -470,13 +525,16 @@ export default function AtividadesPage() {
         instrumentos={instrumentos}
         executores={executores}
         hasActiveFilters={hasActiveFilters}
+        periodInvertedError={periodInverted}
         onSearchChange={handleSearchChange}
         onMraeChange={(val) => updateUrlFilters({ mrae: val })}
         onInstrumentoChange={(val) => updateUrlFilters({ instrumento: val })}
         onAnoInicialChange={handleAnoInicialChange}
-        onMesInicialChange={(val) => updateUrlFilters({ mes_inicial: val })}
+        onClearAnoInicial={handleClearAnoInicial}
+        onMesInicialChange={handleMesInicialChange}
         onAnoFinalChange={handleAnoFinalChange}
-        onMesFinalChange={(val) => updateUrlFilters({ mes_final: val })}
+        onClearAnoFinal={handleClearAnoFinal}
+        onMesFinalChange={handleMesFinalChange}
         onClearPeriod={handleClearPeriod}
         onExecutorChange={(val) => updateUrlFilters({ executor: val })}
         onStatusChange={(val) => updateUrlFilters({ status: val })}
@@ -486,37 +544,66 @@ export default function AtividadesPage() {
       {/* Área Principal: Faixa Compacta de 5 KPIs + Chips + Tabela */}
       <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
         <ActivitySummaryStrip
-          kpis={kpis}
-          loading={loading}
+          kpis={effectiveKpis}
+          loading={effectiveLoading}
           activeStatus={selectedStatus}
           onSelectStatus={(val) => updateUrlFilters({ status: val })}
         />
 
         <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
 
-        <div className="flex items-center justify-between px-1">
-          <h2 className="font-display font-semibold text-[13.5px] text-ink select-none">
-            {activityIdParam
-              ? "Atividade referenciada"
-              : "Ações de Monitoramento"}
-          </h2>
-          {loading && (
-            <span className="text-[12px] text-ink-soft" id="loadingNote">
-              Atualizando recorte...
-            </span>
-          )}
-        </div>
-
-        {loading ? (
-          <div className="bg-panel border border-line/35 rounded-custom p-6 h-[320px] animate-pulse flex items-center justify-center text-[12px] text-ink-soft">
-            Carregando atividades...
+        {effectiveError && !effectiveLoading ? (
+          <div className="bg-panel border border-line/35 rounded-custom flex flex-col items-center justify-center gap-4 py-16 px-6">
+            <AlertTriangle className="w-10 h-10 text-rose-500" />
+            <p className="text-[14px] text-ink-soft text-center max-w-md">
+              Não foi possível carregar as atividades.
+              <br />
+              <span className="text-[12px] text-ink-soft/70">{effectiveError}</span>
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="flex items-center gap-2 font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/90 active:scale-[0.98] transition-all duration-150 shadow-sm"
+              >
+                <RefreshCw className="w-4 h-4" /> Tentar novamente
+              </button>
+              {hasActiveFilters && (
+                <button
+                  onClick={resetFilters}
+                  className="font-sans text-[13px] font-semibold text-teal border border-teal/30 rounded-lg py-2 px-4 cursor-pointer hover:bg-teal/5 transition-colors"
+                >
+                  Limpar filtros
+                </button>
+              )}
+            </div>
           </div>
         ) : (
-          <ActivityTable activities={atividades} />
+          <>
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-display font-semibold text-[13.5px] text-ink select-none">
+                {activityIdParam
+                  ? "Atividade referenciada"
+                  : "Ações de Monitoramento"}
+              </h2>
+              {effectiveLoading && (
+                <span className="text-[12px] text-ink-soft" id="loadingNote">
+                  Atualizando recorte...
+                </span>
+              )}
+            </div>
+
+            {effectiveLoading ? (
+              <div className="bg-panel border border-line/35 rounded-custom p-6 h-[320px] animate-pulse flex items-center justify-center text-[12px] text-ink-soft">
+                Carregando atividades...
+              </div>
+            ) : (
+              <ActivityTable activities={effectiveAtividades} />
+            )}
+          </>
         )}
 
         {/* Paginação */}
-        {total > limit && (
+        {effectiveTotal > limit && (
           <div className="flex items-center justify-between border-t border-line/30 pt-4 px-1 select-none flex-wrap gap-3">
             <span className="text-[12px] text-ink-soft">
               Mostrando{" "}
@@ -525,9 +612,9 @@ export default function AtividadesPage() {
               </span>{" "}
               a{" "}
               <span className="font-semibold text-ink">
-                {Math.min(page * limit, total)}
+                {Math.min(page * limit, effectiveTotal)}
               </span>{" "}
-              de <span className="font-semibold text-ink">{total}</span> ações
+              de <span className="font-semibold text-ink">{effectiveTotal}</span> ações
             </span>
             <div className="flex gap-2">
               <button
@@ -542,10 +629,10 @@ export default function AtividadesPage() {
                 Anterior
               </button>
               <button
-                disabled={page * limit >= total}
+                disabled={page * limit >= effectiveTotal}
                 onClick={() => setPage((p) => p + 1)}
                 className={`font-sans text-[12.5px] font-semibold py-1.5 px-3 rounded-lg border border-line bg-panel text-ink transition-all ${
-                  page * limit >= total
+                  page * limit >= effectiveTotal
                     ? "opacity-50 cursor-not-allowed"
                     : "hover:bg-line/10 hover:text-teal active:scale-[0.98] cursor-pointer"
                 }`}

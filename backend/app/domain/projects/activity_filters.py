@@ -192,22 +192,22 @@ def matches_period_scope(
     period_end: date | None,
 ) -> bool:
     """
-    RN04-v2 — Avalia se a data âncora da atividade (start_date, ou effective_deadline quando
-    start_date é nulo) está dentro do intervalo [period_start .. period_end].
-    Garante que itens iniciados antes de period_start (ex.: Novembro ao filtrar Dezembro)
-    não apareçam na listagem.
+    RN04 — Filtro estrito nas duas pontas do período:
+    - Quando period_start é informado: exige Prazo Inicial (start_date) >= period_start;
+    - Quando period_end é informado: exige Prazo Final (effective_deadline) <= period_end;
+    - Quando ambos são informados: exige ambas as condições simultaneamente (AND).
     """
     if period_start is None and period_end is None:
         return True
 
-    anchor_date = start_date if start_date is not None else effective_deadline
-    if anchor_date is None:
-        return False
+    if period_start is not None:
+        if start_date is None or start_date < period_start:
+            return False
 
-    if period_start is not None and anchor_date < period_start:
-        return False
-    if period_end is not None and anchor_date > period_end:
-        return False
+    if period_end is not None:
+        if effective_deadline is None or effective_deadline > period_end:
+            return False
+
     return True
 
 

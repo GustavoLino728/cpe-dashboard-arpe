@@ -58,8 +58,17 @@ export function ActivityTable({ activities }: ActivityTableProps) {
 
     const sorted = [...activities];
     sorted.sort((a, b) => {
-      const valA = a[sortField as keyof Atividade] ?? "";
-      const valB = b[sortField as keyof Atividade] ?? "";
+      const rawA = a[sortField as keyof Atividade];
+      const rawB = b[sortField as keyof Atividade];
+      const emptyA = rawA === null || rawA === undefined || rawA === "" || rawA === "—";
+      const emptyB = rawB === null || rawB === undefined || rawB === "" || rawB === "—";
+
+      if (emptyA && emptyB) return 0;
+      if (emptyA) return 1;
+      if (emptyB) return -1;
+
+      const valA = rawA;
+      const valB = rawB;
 
       if (typeof valA === "string" && typeof valB === "string") {
         return sortDirection === "asc"

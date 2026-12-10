@@ -32,6 +32,22 @@ export function isValidFilterYear(value: string): boolean {
   return parsed >= MIN_FILTER_YEAR && parsed <= MAX_FILTER_YEAR;
 }
 
+export function isPeriodRangeInverted(
+  anoInicial: string,
+  mesInicial: string,
+  anoFinal: string,
+  mesFinal: string
+): boolean {
+  if (!isValidFilterYear(anoInicial) || !isValidFilterYear(anoFinal)) {
+    return false;
+  }
+  const startYear = Number.parseInt(anoInicial.trim(), 10);
+  const endYear = Number.parseInt(anoFinal.trim(), 10);
+  const startMonth = mesInicial ? Number.parseInt(mesInicial, 10) || 1 : 1;
+  const endMonth = mesFinal ? Number.parseInt(mesFinal, 10) || 12 : 12;
+  return startYear * 12 + startMonth > endYear * 12 + endMonth;
+}
+
 export interface ActivitySidebarFiltersState {
   search: string;
   mrae: string;
@@ -53,12 +69,15 @@ interface ActivityFiltersSidebarProps {
   instrumentos: string[];
   executores: string[];
   hasActiveFilters: boolean;
+  periodInvertedError?: boolean;
   onSearchChange: (val: string) => void;
   onMraeChange: (val: string) => void;
   onInstrumentoChange: (val: string) => void;
   onAnoInicialChange: (val: string) => void;
+  onClearAnoInicial?: () => void;
   onMesInicialChange: (val: string) => void;
   onAnoFinalChange: (val: string) => void;
+  onClearAnoFinal?: () => void;
   onMesFinalChange: (val: string) => void;
   onClearPeriod: () => void;
   onExecutorChange: (val: string) => void;
@@ -98,24 +117,33 @@ export function ActivityFiltersSidebar({
   instrumentos,
   executores,
   hasActiveFilters,
+  periodInvertedError = false,
   onSearchChange,
   onMraeChange,
   onInstrumentoChange,
   onAnoInicialChange,
+  onClearAnoInicial,
   onMesInicialChange,
   onAnoFinalChange,
+  onClearAnoFinal,
   onMesFinalChange,
   onClearPeriod,
   onExecutorChange,
   onStatusChange,
   onClearAll,
 }: ActivityFiltersSidebarProps) {
-  const startYearValid = isValidFilterYear(filters.anoInicial);
-  const endYearValid = isValidFilterYear(filters.anoFinal);
+  const trimmedStartYear = filters.anoInicial.trim();
+  const trimmedEndYear = filters.anoFinal.trim();
+  const startYearValid = isValidFilterYear(trimmedStartYear);
+  const endYearValid = isValidFilterYear(trimmedEndYear);
+  const startYearIncomplete =
+    trimmedStartYear.length > 0 && trimmedStartYear.length < 4;
+  const endYearIncomplete =
+    trimmedEndYear.length > 0 && trimmedEndYear.length < 4;
   const startYearInvalidFeedback =
-    filters.anoInicial.trim().length > 0 && !startYearValid;
+    trimmedStartYear.length >= 4 && !startYearValid;
   const endYearInvalidFeedback =
-    filters.anoFinal.trim().length > 0 && !endYearValid;
+    trimmedEndYear.length >= 4 && !endYearValid;
   const hasAnyPeriodValue = Boolean(
     filters.anoInicial || filters.mesInicial || filters.anoFinal || filters.mesFinal
   );
@@ -270,7 +298,9 @@ export function ActivityFiltersSidebar({
                 {filters.anoInicial && (
                   <ClearFieldButton
                     label="Ano inicial"
-                    onClick={() => onAnoInicialChange("")}
+                    onClick={() =>
+                      onClearAnoInicial ? onClearAnoInicial() : onAnoInicialChange("")
+                    }
                   />
                 )}
               </div>
@@ -323,6 +353,11 @@ export function ActivityFiltersSidebar({
               </select>
             </div>
           </div>
+          {startYearIncomplete && (
+            <p className="text-[11px] text-ink-soft">
+              Digite os 4 dígitos do ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}).
+            </p>
+          )}
           {startYearInvalidFeedback && (
             <p className="text-[11px] text-rose-600 dark:text-rose-400">
               Informe um ano entre {MIN_FILTER_YEAR} e {MAX_FILTER_YEAR}.
@@ -344,7 +379,9 @@ export function ActivityFiltersSidebar({
                 {filters.anoFinal && (
                   <ClearFieldButton
                     label="Ano final"
-                    onClick={() => onAnoFinalChange("")}
+                    onClick={() =>
+                      onClearAnoFinal ? onClearAnoFinal() : onAnoFinalChange("")
+                    }
                   />
                 )}
               </div>
@@ -397,12 +434,26 @@ export function ActivityFiltersSidebar({
               </select>
             </div>
           </div>
+          {endYearIncomplete && (
+            <p className="text-[11px] text-ink-soft">
+              Digite os 4 dígitos do ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}).
+            </p>
+          )}
           {endYearInvalidFeedback && (
             <p className="text-[11px] text-rose-600 dark:text-rose-400">
               Informe um ano entre {MIN_FILTER_YEAR} e {MAX_FILTER_YEAR}.
             </p>
           )}
         </div>
+
+        {periodInvertedError && (
+          <p
+            role="alert"
+            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-rose-600 dark:text-rose-400"
+          >
+            O período inicial não pode ser posterior ao período final. Ajuste o Início ou o Fim.
+          </p>
+        )}
 
         <p className="text-[11px] leading-snug text-ink-soft/80">
           O ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}) é obrigatório para filtrar o período; o mês é opcional.

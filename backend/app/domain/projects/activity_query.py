@@ -156,18 +156,20 @@ def build_period_filter_clause(
     effective_deadline,
 ):
     """
-    Traduz RN04-v2 para predicado SQLAlchemy usando a data âncora
-    COALESCE(start_date, effective_deadline) dentro de [period_start .. period_end].
+    Traduz RN04 (estrito nas duas pontas) para predicado SQLAlchemy:
+    - Início informado: Activity.start_date >= period_start;
+    - Fim informado: effective_deadline <= period_end.
     """
     if period_start is None and period_end is None:
         return None
 
-    anchor_date = func.coalesce(Activity.start_date, effective_deadline)
-    conditions = [anchor_date.is_not(None)]
+    conditions = []
     if period_start is not None:
-        conditions.append(anchor_date >= period_start)
+        conditions.append(Activity.start_date.is_not(None))
+        conditions.append(Activity.start_date >= period_start)
     if period_end is not None:
-        conditions.append(anchor_date <= period_end)
+        conditions.append(effective_deadline.is_not(None))
+        conditions.append(effective_deadline <= period_end)
     return and_(*conditions)
 
 
@@ -293,8 +295,11 @@ def build_activities_select_and_kpis_queries(params: ActivityQueryParams):
     safe_limit = max(1, min(params.limit, 500))
     offset = (safe_page - 1) * safe_limit
 
+    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
     items_stmt = (
         items_stmt.order_by(
+            Activity.start_date.asc().nulls_last(),
+            effective_deadline.asc().nulls_last(),
             Project.name.asc(),
             Activity.mrae.asc().nulls_last(),
             Activity.step_number.asc().nulls_last(),
