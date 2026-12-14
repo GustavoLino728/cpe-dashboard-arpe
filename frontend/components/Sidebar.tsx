@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDashboard } from "@/components/DashboardProvider";
-import { X } from "lucide-react";
+import { Lock, X } from "lucide-react";
 
 interface NavItem {
   name: string;
   href: string;
   icon: string;
+  disabled?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -18,7 +19,7 @@ const navItems: NavItem[] = [
   { name: "Responsáveis", href: "/coordenadorias", icon: "◔" },
   { name: "Planilhas", href: "/planilhas", icon: "☰" },
   { name: "Usuários", href: "/usuarios", icon: "♟" },
-  { name: "Contratos", href: "/contratos", icon: "§" },
+  { name: "Contratos", href: "/contratos", icon: "§", disabled: true },
 ];
 
 export function Sidebar() {
@@ -70,7 +71,34 @@ export function Sidebar() {
         <nav className="flex flex-col flex-1 gap-1">
           <ul className="list-none m-0 p-0 flex flex-col w-full gap-1">
             {filteredNavItems.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive = !item.disabled && pathname === item.href;
+              if (item.disabled) {
+                return (
+                  <li key={item.href} className="w-full relative group/disabled">
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      title="Temporariamente desativado"
+                      className="w-[calc(100%-16px)] flex items-center justify-between gap-2 py-[9px] px-5 text-[13.5px] rounded-lg mx-2 bg-transparent border-none text-[#8A9DB0]/45 cursor-not-allowed select-none"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="w-[18px] text-center text-[14px]">
+                          {item.icon}
+                        </span>
+                        <span>{item.name}</span>
+                      </span>
+                      <Lock className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                    </button>
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-2 right-2 mb-1 z-50 rounded-md border border-white/15 bg-[#0F1B26] px-2.5 py-1.5 text-center text-[11px] font-medium text-[#DCE6F0] shadow-lg opacity-0 translate-y-1 group-hover/disabled:opacity-100 group-hover/disabled:translate-y-0 transition-all duration-150"
+                    >
+                      Temporariamente desativado
+                    </div>
+                  </li>
+                );
+              }
               return (
                 <li key={item.href} className="w-full">
                   <Link

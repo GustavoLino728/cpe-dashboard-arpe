@@ -339,37 +339,11 @@ function renderInstrumentOrContract(
   activity: Atividade,
   onNotifyEmpty?: (fieldLabel?: string) => void
 ) {
-  const links = activity.contrato_links ?? [];
-  if (links.length === 0) {
-    const label = activity.instrument || activity.contrato;
-    if (!label || label === "—") {
-      return <EmptyCell fieldLabel="Instrumento" onNotifyEmpty={onNotifyEmpty} />;
-    }
-    return <span>{label}</span>;
+  const label = activity.instrument || activity.contrato;
+  if (!label || label === "—") {
+    return <EmptyCell fieldLabel="Instrumento" onNotifyEmpty={onNotifyEmpty} />;
   }
-
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-1">
-      {links.map((item, index) => (
-        <React.Fragment key={`${item.contract}-${index}`}>
-          {index > 0 && <span className="text-ink-soft">/</span>}
-          {item.url ? (
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(event) => event.stopPropagation()}
-              className="font-semibold text-teal hover:text-teal/80 underline-offset-2 hover:underline"
-            >
-              {item.contract}
-            </a>
-          ) : (
-            <span>{item.contract}</span>
-          )}
-        </React.Fragment>
-      ))}
-    </span>
-  );
+  return <span>{label}</span>;
 }
 
 function ActivityDetailsModal({

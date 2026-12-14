@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/login"];
+const DISABLED_PATHS = ["/contratos"];
 
 const IGNORED_PREFIXES = ["/_next", "/api", "/favicon.ico", "/logo-"];
 
@@ -18,6 +19,14 @@ export function proxy(request: NextRequest) {
   if (!token && !isPublicPath) {
     const loginUrl = new URL("/login", request.url);
     return NextResponse.redirect(loginUrl);
+  }
+
+  if (
+    DISABLED_PATHS.some(
+      (disabled) => pathname === disabled || pathname.startsWith(`${disabled}/`)
+    )
+  ) {
+    return NextResponse.redirect(new URL("/atividades", request.url));
   }
 
   if (token && isPublicPath) {
