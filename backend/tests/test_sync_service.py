@@ -55,6 +55,35 @@ class TestSyncServiceAndRouter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             services.fetch_google_sheets_data("sheet-123", client=fake_client)
 
+    def test_fetch_google_sheets_data_reads_both_concessao_and_agua_by_default(self):
+        fake_client = MagicMock()
+        fake_client.read_sheet_rows.side_effect = [
+            (
+                "Concessão",
+                [
+                    ["MRAE", "Instrumento", "Ação"],
+                    ["MRAE - I", "Contrato de Concessão", "Fiscalizar contrato"],
+                ],
+            ),
+            (
+                "Água ",
+                [
+                    [],
+                    ["MRAE", "Instrumento", "Ação"],
+                    ["MRAE - II", "Contrato de Produção de Água", "Monitorar potabilidade"],
+                ],
+            ),
+        ]
+
+        projects = services.fetch_google_sheets_data("sheet-123", client=fake_client)
+        self.assertEqual([p["project_name"] for p in projects], ["Concessão", "Água"])
+        self.assertEqual(len(projects[0]["activities"]), 1)
+        self.assertEqual(len(projects[1]["activities"]), 1)
+        self.assertEqual(
+            projects[1]["activities"][0]["instrument"],
+            "Contrato de Produção de Água",
+        )
+
     async def test_get_current_user_raises_401_without_credentials(self):
         with self.assertRaises(HTTPException) as ctx:
             await get_current_user(db=AsyncMock(), credentials=None)

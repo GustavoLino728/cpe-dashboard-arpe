@@ -8,7 +8,25 @@ from typing import Any
 from app.domain.projects.excel_parser import clean_cell, get_cell, parse_date
 
 
-ACRONYMS = {"ARPE", "CCPE", "CIA", "CNR", "CRJ", "DAF", "DEF", "DPRES", "DSAN", "MRAE", "OUV", "OUVI", "VI"}
+ACRONYMS = {
+    "ANA",
+    "ARPE",
+    "CCPE",
+    "CIA",
+    "CJUR",
+    "CNR",
+    "COMPESA",
+    "CPE",
+    "CRJ",
+    "DAF",
+    "DEF",
+    "DPRES",
+    "DSAN",
+    "MRAE",
+    "OUV",
+    "OUVI",
+    "VI",
+}
 
 
 def normalize_header(text: Any) -> str:
@@ -216,14 +234,35 @@ def _build_source_row_key(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
+def _locate_header_row_index(rows: list[list[Any]], max_scan: int = 10) -> int:
+    """
+    Localiza o índice da linha de cabeçalho ignorando linhas iniciais vazias
+    (ex.: aba 'Água', onde a linha 1 vem em branco e o cabeçalho inicia na linha 2).
+    """
+    first_non_empty_idx: int | None = None
+    limit = min(len(rows), max_scan)
+    for idx in range(limit):
+        row = rows[idx]
+        if all(clean_cell(cell) is None for cell in row):
+            continue
+        if first_non_empty_idx is None:
+            first_non_empty_idx = idx
+        normalized_cells = {normalize_header(cell) for cell in row if cell is not None}
+        if "mrae" in normalized_cells and "acao" in normalized_cells:
+            return idx
+    return first_non_empty_idx if first_non_empty_idx is not None else 0
+
+
 def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
     """
-    Converte a matriz bruta da aba 'Concessão' em registros normalizados para persistência.
+    Converte a matriz bruta de uma aba regulatória ('Concessão', 'Água', etc.)
+    em registros normalizados para persistência.
     """
     if not rows:
         return []
 
-    col_map = build_concession_header_map(rows[0])
+    header_idx = _locate_header_row_index(rows)
+    col_map = build_concession_header_map(rows[header_idx])
     activities: list[dict[str, Any]] = []
     occurrence_counter: Counter[tuple[str, str, str, str]] = Counter()
 
@@ -233,7 +272,7 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
             return None
         return get_cell(row, idx)
 
-    for row in rows[1:]:
+    for row in rows[header_idx + 1 :]:
         if all(clean_cell(cell) is None for cell in row):
             continue
 

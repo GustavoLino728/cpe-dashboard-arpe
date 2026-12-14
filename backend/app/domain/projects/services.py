@@ -24,6 +24,8 @@ logger = logging.getLogger("Gestão de Projetos")
 
 MANUAL_SYNC_COOLDOWN_SECONDS = 60
 TARGET_CONCESSION_SHEET = "Concessão"
+TARGET_WATER_SHEET = "Água"
+TARGET_SYNC_SHEETS: tuple[str, ...] = (TARGET_CONCESSION_SHEET, TARGET_WATER_SHEET)
 
 _sync_lock = asyncio.Lock()
 
@@ -40,17 +42,30 @@ def build_google_sheets_client() -> GoogleSheetsClient:
 def fetch_google_sheets_data(
     spreadsheet_id: str,
     client: SheetReaderPort | None = None,
-    target_sheet_name: str = TARGET_CONCESSION_SHEET,
+    target_sheet_name: str | None = None,
+    target_sheet_names: tuple[str, ...] | list[str] | None = None,
 ) -> list[dict]:
-    """Lê a aba alvo no Google Sheets e converte via parser de domínio."""
+    """Lê as abas configuradas ('Concessão' e 'Água') no Google Sheets e converte via parser de domínio."""
     sheet_client = client or build_google_sheets_client()
-    sheet_title, rows = sheet_client.read_sheet_rows(spreadsheet_id, target_sheet_name)
-    activities = parse_concession_sheet(rows)
-    if not activities:
-        raise ValueError(
-            f"Nenhuma atividade válida foi extraída da aba '{sheet_title}'."
+    if target_sheet_names is not None:
+        sheets_to_read = tuple(target_sheet_names)
+    elif target_sheet_name is not None:
+        sheets_to_read = (target_sheet_name,)
+    else:
+        sheets_to_read = TARGET_SYNC_SHEETS
+
+    parsed_projects: list[dict] = []
+    for sheet_name in sheets_to_read:
+        sheet_title, rows = sheet_client.read_sheet_rows(spreadsheet_id, sheet_name)
+        activities = parse_concession_sheet(rows)
+        if not activities:
+            raise ValueError(
+                f"Nenhuma atividade válida foi extraída da aba '{sheet_title}'."
+            )
+        parsed_projects.append(
+            {"project_name": sheet_title.strip(), "activities": activities}
         )
-    return [{"project_name": sheet_title.strip(), "activities": activities}]
+    return parsed_projects
 
 
 async def get_manual_sync_status(session: AsyncSession) -> dict:
@@ -176,12 +191,17 @@ async def save_extracted_data(
         )
         project = result.scalars().first()
 
+        now_utc = datetime.now(timezone.utc)
         if not project:
             project = Project(
-                name=project_name, description=f"Importado da aba {project_name}"
+                name=project_name,
+                description=f"Importado da aba {project_name}",
+                updated_at=now_utc,
             )
             session.add(project)
             await session.flush()
+        else:
+            project.updated_at = now_utc
 
         await _ensure_coordenadorias(session, activities_data)
 
@@ -273,16 +293,15 @@ async def sync_projects_from_google_sheets(
 
         try:
             logger.info(
-                "⏰ Sincronização (%s): lendo aba '%s' da planilha ID %s",
+                "⏰ Sincronização (%s): lendo abas %s da planilha ID %s",
                 triggered_by,
-                TARGET_CONCESSION_SHEET,
+                ", ".join(TARGET_SYNC_SHEETS),
                 spreadsheet_id,
             )
             parsed_projects = await asyncio.to_thread(
                 fetch_google_sheets_data,
                 spreadsheet_id,
                 client,
-                TARGET_CONCESSION_SHEET,
             )
 
             async with async_session_maker() as session:
