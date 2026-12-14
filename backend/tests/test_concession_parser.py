@@ -173,6 +173,36 @@ class TestConcessionParser(unittest.TestCase):
         self.assertEqual(second["summary"], "Resumo teste")
         self.assertNotEqual(first["source_row_key"], second["source_row_key"])
 
+    def test_parse_concession_sheet_skips_leading_blank_rows_like_agua_tab(self):
+        rows = [
+            [],
+            ["   ", None],
+            LIVE_LIKE_HEADER,
+            [
+                "MRAE - I ",
+                "Contrato de Produção de Água ",
+                "3.2",
+                "Transição + Operação",
+                "Mediação",
+                "Dirimir dúvidas surgidas na aplicação do contrato",
+                "Por demanda",
+                "Não se aplica",
+                "Não se aplica",
+                "COMPANHIA",
+                "DSAN/CJUR",
+                "35 anos",
+                "Por demanda",
+                "02/04/2026",
+            ],
+        ]
+        parsed = parse_concession_sheet(rows)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["mrae"], "MRAE - I")
+        self.assertEqual(parsed[0]["instrument"], "Contrato de Produção de Água")
+        self.assertEqual(parsed[0]["department"], ["DSAN", "CJUR"])
+        self.assertEqual(parsed[0]["start_date"], date(2026, 4, 2))
+        self.assertEqual(parsed[0]["status"], "A Iniciar")
+
 
 if __name__ == "__main__":
     unittest.main()
