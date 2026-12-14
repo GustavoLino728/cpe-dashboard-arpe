@@ -120,6 +120,7 @@ export default function AtividadesPage() {
   const [total, setTotal] = useState(0);
   const [atividades, setAtividades] = useState<Atividade[]>([]);
   const [kpis, setKpis] = useState<ActivityKpis>(EMPTY_KPIS);
+  const [projetos, setProjetos] = useState<string[]>([]);
   const [mraes, setMraes] = useState<string[]>([]);
   const [instrumentos, setInstrumentos] = useState<string[]>([]);
   const [executores, setExecutores] = useState<string[]>([]);
@@ -250,6 +251,7 @@ export default function AtividadesPage() {
         setAtividades(data.activities);
         setTotal(data.total);
         setKpis(data.kpis);
+        setProjetos(data.projetos);
         setMraes(data.mraes);
         setInstrumentos(data.instrumentos);
         setExecutores(data.executores);
@@ -503,6 +505,15 @@ export default function AtividadesPage() {
   const effectiveTotal = periodInverted ? 0 : total;
   const effectiveKpis = periodInverted ? EMPTY_KPIS : kpis;
 
+  const availableProjects = useMemo(() => {
+    const base = projetos.length > 0 ? projetos : ["Concessão", "Água"];
+    return [...base].sort((a, b) => {
+      if (a === "Concessão") return -1;
+      if (b === "Concessão") return 1;
+      return a.localeCompare(b, "pt-BR");
+    });
+  }, [projetos]);
+
   return (
     <div className="flex flex-col lg:flex-row gap-5 items-start">
       {/* Barra Lateral de Filtros */}
@@ -521,12 +532,14 @@ export default function AtividadesPage() {
           project: selectedProject,
           responsavel: selectedResponsavel,
         }}
+        projetos={availableProjects}
         mraes={mraes}
         instrumentos={instrumentos}
         executores={executores}
         hasActiveFilters={hasActiveFilters}
         periodInvertedError={periodInverted}
         onSearchChange={handleSearchChange}
+        onProjectChange={(val) => updateUrlFilters({ project: val })}
         onMraeChange={(val) => updateUrlFilters({ mrae: val })}
         onInstrumentoChange={(val) => updateUrlFilters({ instrumento: val })}
         onAnoInicialChange={handleAnoInicialChange}
@@ -541,8 +554,48 @@ export default function AtividadesPage() {
         onClearAll={resetFilters}
       />
 
-      {/* Área Principal: Faixa Compacta de 5 KPIs + Chips + Tabela */}
+      {/* Área Principal: Seletor de Tabela (Concessão / Água) + Faixa Compacta de 5 KPIs + Chips + Tabela */}
       <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
+        <div
+          role="tablist"
+          aria-label="Selecionar tabela da planilha"
+          className="inline-flex flex-wrap items-center gap-1.5 self-start rounded-xl border border-line/40 bg-panel p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedProject === "todos"}
+            onClick={() => updateUrlFilters({ project: "todos" })}
+            className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+              selectedProject === "todos"
+                ? "bg-teal text-white shadow-sm"
+                : "text-ink-soft hover:text-ink hover:bg-line/15"
+            }`}
+          >
+            Todas as tabelas
+          </button>
+          {availableProjects.map((proj) => {
+            const isSelected =
+              selectedProject.toLowerCase() === proj.toLowerCase();
+            return (
+              <button
+                key={proj}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => updateUrlFilters({ project: proj })}
+                className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  isSelected
+                    ? "bg-teal text-white shadow-sm"
+                    : "text-ink-soft hover:text-ink hover:bg-line/15"
+                }`}
+              >
+                {proj}
+              </button>
+            );
+          })}
+        </div>
+
         <ActivitySummaryStrip
           kpis={effectiveKpis}
           loading={effectiveLoading}

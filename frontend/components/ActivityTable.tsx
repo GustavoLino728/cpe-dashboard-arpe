@@ -9,6 +9,7 @@ interface ActivityTableProps {
 }
 
 type SortField =
+  | "projeto"
   | "mrae"
   | "instrument"
   | "atividade"
@@ -99,9 +100,12 @@ export function ActivityTable({ activities }: ActivityTableProps) {
   return (
     <>
       <div className="bg-panel border border-line/35 rounded-custom p-5 transition-all duration-200 overflow-x-auto w-full">
-        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[1380px]">
+        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[1460px]">
           <thead>
             <tr className="border-b border-line select-none">
+              <th onClick={() => handleSort("projeto")} className={headerClass}>
+                Tabela {renderSortIcon("projeto")}
+              </th>
               <th onClick={() => handleSort("mrae")} className={headerClass}>
                 MRAE {renderSortIcon("mrae")}
               </th>
@@ -159,6 +163,9 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                 onClick={() => setSelectedActivity(activity)}
                 className="group/row border-b border-line/60 last:border-0 hover:bg-bg/45 transition-colors cursor-pointer"
               >
+                <td className="py-3 pr-3 whitespace-nowrap">
+                  {renderProjectBadge(activity.projeto, notifyEmptyField)}
+                </td>
                 <td className="py-3 pr-3 font-mono-kpi text-[12px] text-ink-soft whitespace-nowrap">
                   {activity.mrae ? (
                     activity.mrae
@@ -256,7 +263,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
             ))}
             {sortedActivities.length === 0 && (
               <tr>
-                <td colSpan={12} className="text-center text-ink-soft py-10 font-medium">
+                <td colSpan={13} className="text-center text-ink-soft py-10 font-medium">
                   Nenhuma atividade encontrada para os filtros aplicados.
                 </td>
               </tr>
@@ -305,6 +312,27 @@ function renderHybridDateValue(
     );
   }
   return <EmptyCell fieldLabel={label} onNotifyEmpty={onNotifyEmpty} />;
+}
+
+function renderProjectBadge(
+  projeto?: string | null,
+  onNotifyEmpty?: (fieldLabel?: string) => void
+) {
+  if (!projeto || projeto === "—") {
+    return <EmptyCell fieldLabel="Tabela" onNotifyEmpty={onNotifyEmpty} />;
+  }
+  const normalized = projeto.trim().toLowerCase();
+  const isWater = normalized === "água" || normalized === "agua";
+  const badgeStyle = isWater
+    ? "border-sky-300/70 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+    : "border-teal/30 bg-teal/10 text-teal";
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
+    >
+      {projeto}
+    </span>
+  );
 }
 
 function renderInstrumentOrContract(

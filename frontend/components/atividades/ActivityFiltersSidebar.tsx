@@ -65,12 +65,14 @@ export interface ActivitySidebarFiltersState {
 
 interface ActivityFiltersSidebarProps {
   filters: ActivitySidebarFiltersState;
+  projetos: string[];
   mraes: string[];
   instrumentos: string[];
   executores: string[];
   hasActiveFilters: boolean;
   periodInvertedError?: boolean;
   onSearchChange: (val: string) => void;
+  onProjectChange: (val: string) => void;
   onMraeChange: (val: string) => void;
   onInstrumentoChange: (val: string) => void;
   onAnoInicialChange: (val: string) => void;
@@ -113,12 +115,14 @@ const yearInputClassName =
 
 export function ActivityFiltersSidebar({
   filters,
+  projetos,
   mraes,
   instrumentos,
   executores,
   hasActiveFilters,
   periodInvertedError = false,
   onSearchChange,
+  onProjectChange,
   onMraeChange,
   onInstrumentoChange,
   onAnoInicialChange,
@@ -212,6 +216,37 @@ export function ActivityFiltersSidebar({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Tabela / Aba (Concessão, Água...) */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <label
+            htmlFor="projectSelectSidebar"
+            className="font-display font-semibold text-[12px] text-ink-soft"
+          >
+            Tabela / Aba
+          </label>
+          {filters.project !== "todos" && (
+            <ClearFieldButton
+              label="Tabela / Aba"
+              onClick={() => onProjectChange("todos")}
+            />
+          )}
+        </div>
+        <select
+          id="projectSelectSidebar"
+          value={filters.project}
+          onChange={(e) => onProjectChange(e.target.value)}
+          className={selectClassName}
+        >
+          <option value="todos">Todas</option>
+          {projetos.map((proj) => (
+            <option key={proj} value={proj}>
+              {proj}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* MRAE */}
