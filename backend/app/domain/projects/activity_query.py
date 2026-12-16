@@ -2,7 +2,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, cast, exists, func, not_, or_, select
+from sqlalchemy import Text, and_, case, cast, exists, func, literal, not_, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.activities.models import Activity
@@ -136,10 +137,16 @@ def build_full_row_search_clause(search: str):
         Activity.sei_number,
         Activity.object_summary,
         Activity.arpe_entry_date,
+        Activity.arpe_entry_date_text,
         Activity.arpe_final_date,
+        Activity.arpe_final_date_text,
         Activity.arpe_status,
         Activity.sei_2,
         Activity.summary,
+        func.jsonb_path_query_array(
+            func.coalesce(Activity.arpe_ciclos, cast(literal("[]"), JSONB)),
+            cast(literal("$[*].*"), JSONPATH),
+        ),
         Activity.group_item,
         Activity.contract,
         Activity.step_number,
@@ -426,10 +433,13 @@ def _map_row_to_schema(
         observations=activity.observations,
         object_summary=activity.object_summary,
         arpe_entry_date=activity.arpe_entry_date,
+        arpe_entry_date_text=activity.arpe_entry_date_text,
         arpe_final_date=activity.arpe_final_date,
+        arpe_final_date_text=activity.arpe_final_date_text,
         arpe_status=activity.arpe_status,
         sei_2=activity.sei_2,
         summary=activity.summary,
+        arpe_ciclos=activity.arpe_ciclos or [],
         group_item=activity.group_item,
         contract=activity.contract,
         contract_url=first_contract_url,

@@ -203,6 +203,123 @@ class TestConcessionParser(unittest.TestCase):
         self.assertEqual(parsed[0]["start_date"], date(2026, 4, 2))
         self.assertEqual(parsed[0]["status"], "A Iniciar")
 
+    def test_parse_50_column_concessao_with_contratual_deadlines_five_arpe_cycles_and_partial_dates(self):
+        headers_50 = [
+            "Mrae",
+            "Instrumento",
+            "Cláusula",
+            "Fase",
+            "Grupos temáticos",
+            "Ação",
+            "Natureza",
+            "Etapa prévia",
+            "Prazo da etapa prévia",
+            "Responsável",
+            "Executor (áreas da ARPE)",
+            "Prazo contratual da ARPE",
+            "Periodicidade",
+            "Prazo inicial Contratual",
+            "Mês inicial",
+            "Ano inicial",
+            "Prazo final Contratual",
+            "Mês final",
+            "Ano final",
+            "Prazo inicial realizado ",
+            "Prazo final realizado",
+            "Status da ação",
+            "Observações",
+            "SEI",
+            "Resumo DO OBJETO",
+            "1Data de entrada da ARPE ",
+            "1Data de final da ARPE ",
+            "1Status ",
+            "1SEI ",
+            "1Resumo ",
+            "2Data de entrada da ARPE ",
+            "2Data de final da ARPE ",
+            "2Status",
+            "2SEI",
+            "2Resumo",
+            "3Data de entrada da ARPE ",
+            "3Data de final da ARPE ",
+            "3Status ",
+            "3SEI ",
+            "3Resumo ",
+            "4Data de entrada da ARPE ",
+            "4Data de final da ARPE",
+            "4Status ",
+            "4SEI ",
+            "4Resumo",
+            "5Data de entrada da ARPE",
+            "5Data de final da ARPE",
+            "5Status ",
+            "5SEI",
+            "5Resumo",
+        ]
+
+        row_full_5_cycles = [""] * 50
+        row_full_5_cycles[0] = "MRAE - II"
+        row_full_5_cycles[1] = "Contrato de Concessão"
+        row_full_5_cycles[2] = "9.6"
+        row_full_5_cycles[5] = "Receber mensalmente relatório de inventário"
+        row_full_5_cycles[10] = "DSAN/DEF"
+        row_full_5_cycles[13] = "28/04/2026"
+        row_full_5_cycles[16] = "22/11/2027"
+        row_full_5_cycles[21] = "Em andamento"
+        row_full_5_cycles[23] = "SEI-GERAL-01"
+        row_full_5_cycles[24] = "Inventário AQUA"
+
+        cycle_samples = [
+            ("08/06/2026", "08/07/2026", "Concluído", "0030200001.004996/2026-38", "1º relatório"),
+            ("07/07/2026", "17/07/2026", "Concluído", "00078110022454.000004/2026-52", "2º relatório"),
+            ("07/08/2026", "21/08/2026", "Concluído", "00078110022454.000012/2026-07", "3º relatório"),
+            ("11/09/2026", "13/10/2026", "Concluído", "00078110022454.000011/2026-54", "4º relatório"),
+            ("07/10/2026", "09/12/2026", "Concluído", "0030200001.008590/2026-24", "5º relatório"),
+        ]
+        for idx, (d_in, d_out, st, sei, res) in enumerate(cycle_samples):
+            base = 25 + idx * 5
+            row_full_5_cycles[base] = d_in
+            row_full_5_cycles[base + 1] = d_out
+            row_full_5_cycles[base + 2] = st
+            row_full_5_cycles[base + 3] = sei
+            row_full_5_cycles[base + 4] = res
+
+        row_partial_dates = [""] * 50
+        row_partial_dates[0] = "MRAE - I"
+        row_partial_dates[1] = "Contrato de Concessão"
+        row_partial_dates[2] = "26.3"
+        row_partial_dates[5] = "Avaliar Plano de emergência e contingência"
+        row_partial_dates[23] = "00078110022454.000025/2026-78"
+        row_partial_dates[25] = "14/12"
+        row_partial_dates[26] = "12/02"
+        row_partial_dates[27] = "Em andamento"
+
+        parsed = parse_concession_sheet([headers_50, row_full_5_cycles, row_partial_dates])
+        self.assertEqual(len(parsed), 2)
+
+        full_item, partial_item = parsed
+        self.assertEqual(full_item["start_date"], date(2026, 4, 28))
+        self.assertEqual(full_item["deadline"], date(2027, 11, 22))
+        self.assertEqual(full_item["sei_number"], "SEI-GERAL-01")
+        self.assertEqual(full_item["object_summary"], "Inventário AQUA")
+        self.assertEqual(full_item["arpe_entry_date"], date(2026, 6, 8))
+        self.assertEqual(full_item["arpe_final_date"], date(2026, 7, 8))
+        self.assertEqual(full_item["sei_2"], "0030200001.004996/2026-38")
+        self.assertEqual(len(full_item["arpe_ciclos"]), 5)
+        self.assertEqual(full_item["arpe_ciclos"][4]["ciclo"], 5)
+        self.assertEqual(full_item["arpe_ciclos"][4]["data_final"], "2026-12-09")
+        self.assertEqual(full_item["arpe_ciclos"][4]["sei"], "0030200001.008590/2026-24")
+        self.assertEqual(full_item["arpe_ciclos"][4]["resumo"], "5º relatório")
+
+        self.assertIsNone(partial_item["arpe_entry_date"])
+        self.assertEqual(partial_item["arpe_entry_date_text"], "14/12")
+        self.assertIsNone(partial_item["arpe_final_date"])
+        self.assertEqual(partial_item["arpe_final_date_text"], "12/02")
+        self.assertEqual(len(partial_item["arpe_ciclos"]), 1)
+        self.assertEqual(partial_item["arpe_ciclos"][0]["data_entrada_texto"], "14/12")
+        self.assertEqual(partial_item["arpe_ciclos"][0]["data_final_texto"], "12/02")
+        self.assertEqual(partial_item["arpe_ciclos"][0]["status"], "Em andamento")
+
 
 if __name__ == "__main__":
     unittest.main()
