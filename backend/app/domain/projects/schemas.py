@@ -3,6 +3,17 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class ArpeCycleSchema(BaseModel):
+    ciclo: int
+    data_entrada: date | None = None
+    data_entrada_texto: str | None = None
+    data_final: date | None = None
+    data_final_texto: str | None = None
+    status: str | None = None
+    sei: str | None = None
+    resumo: str | None = None
+
+
 class ActivitySchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,10 +45,13 @@ class ActivitySchema(BaseModel):
     observations: str | None = None
     object_summary: str | None = None
     arpe_entry_date: date | None = None
+    arpe_entry_date_text: str | None = None
     arpe_final_date: date | None = None
+    arpe_final_date_text: str | None = None
     arpe_status: str | None = None
     sei_2: str | None = None
     summary: str | None = None
+    arpe_ciclos: list[ArpeCycleSchema] | None = None
 
     group_item: str | None = None
     contract: str | None = None
@@ -120,10 +134,13 @@ class ActivityOutSchema(BaseModel):
     observations: str | None = None
     object_summary: str | None = None
     arpe_entry_date: date | None = None
+    arpe_entry_date_text: str | None = None
     arpe_final_date: date | None = None
+    arpe_final_date_text: str | None = None
     arpe_status: str | None = None
     sei_2: str | None = None
     summary: str | None = None
+    arpe_ciclos: list[ArpeCycleSchema] | None = None
     group_item: str | None = None
     contract: str | None = None
     contract_url: str | None = None

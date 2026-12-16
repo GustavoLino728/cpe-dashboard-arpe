@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 from sqlalchemy import Date, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin
 
@@ -62,10 +62,13 @@ class Activity(Base, TimestampMixin):
     sei_number: Mapped[str | None] = mapped_column(Text, nullable=True)
     object_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     arpe_entry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    arpe_entry_date_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     arpe_final_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    arpe_final_date_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     arpe_status: Mapped[str | None] = mapped_column(String(100), nullable=True)
     sei_2: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    arpe_ciclos: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
 
     # Campos legados mantidos para retrocompatibilidade
     group_item: Mapped[str | None] = mapped_column(String(255), nullable=True)
