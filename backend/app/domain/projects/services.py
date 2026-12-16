@@ -167,10 +167,13 @@ def _apply_activity_fields(activity: Activity, row: dict) -> None:
         "sei_number",
         "object_summary",
         "arpe_entry_date",
+        "arpe_entry_date_text",
         "arpe_final_date",
+        "arpe_final_date_text",
         "arpe_status",
         "sei_2",
         "summary",
+        "arpe_ciclos",
     )
     for field in updatable_fields:
         setattr(activity, field, row.get(field))

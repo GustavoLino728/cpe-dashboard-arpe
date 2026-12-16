@@ -28,6 +28,75 @@ ACRONYMS = {
     "VI",
 }
 
+ARPE_MAX_CYCLES = 5
+
+_ARPE_PREFIX_CYCLE_RE = re.compile(r"^([1-5])\s*[-º°.]?\s*(.+)$")
+_ARPE_SUFFIX_CYCLE_RE = re.compile(r"^(.+?)\s*[-#]?\s*([1-5])$")
+
+_ARPE_ENTRY_ALIASES = {
+    "data de entrada da arpe",
+    "data entrada da arpe",
+    "data de entrada arpe",
+    "data entrada arpe",
+}
+_ARPE_FINAL_ALIASES = {
+    "data de final da arpe",
+    "data final da arpe",
+    "data de final arpe",
+    "data final arpe",
+}
+_ARPE_STATUS_ALIASES = {"status", "status arpe", "status da arpe"}
+_ARPE_SEI_ALIASES = {"sei", "sei arpe", "numero sei", "processo sei"}
+_ARPE_SUMMARY_ALIASES = {"resumo", "resumo arpe"}
+
+
+def _match_arpe_cycle_header(
+    norm: str,
+    *,
+    has_main_sei: bool,
+    has_cycle_1_sei: bool,
+) -> tuple[int, str] | None:
+    """
+    Identifica colunas numeradas dos 5 ciclos de acompanhamento da ARPE (1 a 5),
+    aceitando prefixo numérico ('1Data de final da ARPE', '1SEI', '5Resumo')
+    ou sufixo numérico ('Data final ARPE 1', 'SEI 3' após a coluna SEI principal).
+    """
+    prefix_match = _ARPE_PREFIX_CYCLE_RE.match(norm)
+    if prefix_match:
+        cycle_num = int(prefix_match.group(1))
+        rest = prefix_match.group(2).strip()
+        if rest in _ARPE_ENTRY_ALIASES:
+            return cycle_num, "entry_date"
+        if rest in _ARPE_FINAL_ALIASES:
+            return cycle_num, "final_date"
+        if rest in _ARPE_STATUS_ALIASES:
+            return cycle_num, "status"
+        if rest in _ARPE_SEI_ALIASES:
+            return cycle_num, "sei"
+        if rest in _ARPE_SUMMARY_ALIASES:
+            return cycle_num, "summary"
+
+    suffix_match = _ARPE_SUFFIX_CYCLE_RE.match(norm)
+    if suffix_match:
+        base = suffix_match.group(1).strip()
+        cycle_num = int(suffix_match.group(2))
+        if base in _ARPE_ENTRY_ALIASES:
+            return cycle_num, "entry_date"
+        if base in _ARPE_FINAL_ALIASES:
+            return cycle_num, "final_date"
+        if base in {"status arpe", "status da arpe"}:
+            return cycle_num, "status"
+        if base == "resumo arpe":
+            return cycle_num, "summary"
+        if base == "sei arpe":
+            return cycle_num, "sei"
+        if base == "sei" and has_main_sei:
+            if cycle_num == 2 and not has_cycle_1_sei:
+                return None
+            return cycle_num, "sei"
+
+    return None
+
 
 def normalize_header(text: Any) -> str:
     """Normaliza nome de cabeçalho removendo acentos, espaços extras e caixa."""
@@ -178,14 +247,18 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "prazo contratual da arpe": "contractual_deadline_text",
         "periodicidade": "periodicity",
         "prazo inicial": "start_date",
+        "prazo inicial contratual": "start_date",
         "prazo final": "deadline",
+        "prazo final contratual": "deadline",
         "prazo inicial realizado": "actual_start_date",
         "prazo final realizado": "actual_end_date",
         "status da acao": "status",
         "observacoes": "observations",
         "resumo do objeto": "object_summary",
         "data de entrada da arpe": "arpe_entry_date",
+        "data entrada da arpe": "arpe_entry_date",
         "data de final da arpe": "arpe_final_date",
+        "data final da arpe": "arpe_final_date",
         "status": "arpe_status",
         "sei 1": "sei_number",
         "sei1": "sei_number",
@@ -198,6 +271,14 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "resumo": "summary",
     }
 
+    legacy_cycle_1_alias = {
+        "entry_date": "arpe_entry_date",
+        "final_date": "arpe_final_date",
+        "status": "arpe_status",
+        "sei": "sei_2",
+        "summary": "summary",
+    }
+
     for idx, raw_header in enumerate(headers):
         norm = normalize_header(raw_header)
         if not norm:
@@ -207,6 +288,22 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
                 col_map["sei_number"] = idx
             elif "sei_2" not in col_map:
                 col_map["sei_2"] = idx
+                col_map.setdefault("arpe_1_sei", idx)
+            continue
+
+        cycle_match = _match_arpe_cycle_header(
+            norm,
+            has_main_sei="sei_number" in col_map,
+            has_cycle_1_sei="arpe_1_sei" in col_map,
+        )
+        if cycle_match is not None:
+            cycle_num, cycle_field = cycle_match
+            cycle_key = f"arpe_{cycle_num}_{cycle_field}"
+            if cycle_key not in col_map:
+                col_map[cycle_key] = idx
+            if cycle_num == 1:
+                legacy_key = legacy_cycle_1_alias[cycle_field]
+                col_map.setdefault(legacy_key, idx)
             continue
 
         mapped_field = single_field_aliases.get(norm)
@@ -302,11 +399,75 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
         observations = read_field(row, "observations")
         sei_number = read_field(row, "sei_number")
         object_summary = read_field(row, "object_summary")
-        arpe_entry_date, _ = parse_hybrid_date(read_field(row, "arpe_entry_date"))
-        arpe_final_date, _ = parse_hybrid_date(read_field(row, "arpe_final_date"))
-        arpe_status = read_field(row, "arpe_status")
-        sei_2 = read_field(row, "sei_2")
-        summary = read_field(row, "summary")
+
+        arpe_entry_date: date | None = None
+        arpe_entry_date_text: str | None = None
+        arpe_final_date: date | None = None
+        arpe_final_date_text: str | None = None
+        arpe_status: str | None = None
+        sei_2: str | None = None
+        summary: str | None = None
+        arpe_ciclos: list[dict[str, Any]] = []
+
+        for cycle_num in range(1, ARPE_MAX_CYCLES + 1):
+            raw_entry = read_field(row, f"arpe_{cycle_num}_entry_date")
+            raw_final = read_field(row, f"arpe_{cycle_num}_final_date")
+            cycle_status = read_field(row, f"arpe_{cycle_num}_status")
+            cycle_sei = read_field(row, f"arpe_{cycle_num}_sei")
+            cycle_summary = read_field(row, f"arpe_{cycle_num}_summary")
+
+            if cycle_num == 1:
+                if raw_entry is None:
+                    raw_entry = read_field(row, "arpe_entry_date")
+                if raw_final is None:
+                    raw_final = read_field(row, "arpe_final_date")
+                if cycle_status is None:
+                    cycle_status = read_field(row, "arpe_status")
+                if cycle_sei is None:
+                    cycle_sei = read_field(row, "sei_2")
+                if cycle_summary is None:
+                    cycle_summary = read_field(row, "summary")
+
+            c_entry_date, c_entry_text = parse_hybrid_date(raw_entry)
+            c_final_date, c_final_text = parse_hybrid_date(raw_final)
+
+            if cycle_num == 1:
+                arpe_entry_date = c_entry_date
+                arpe_entry_date_text = c_entry_text
+                arpe_final_date = c_final_date
+                arpe_final_date_text = c_final_text
+                arpe_status = cycle_status
+                sei_2 = cycle_sei
+                summary = cycle_summary
+
+            if any(
+                val is not None
+                for val in (
+                    c_entry_date,
+                    c_entry_text,
+                    c_final_date,
+                    c_final_text,
+                    cycle_status,
+                    cycle_sei,
+                    cycle_summary,
+                )
+            ):
+                arpe_ciclos.append(
+                    {
+                        "ciclo": cycle_num,
+                        "data_entrada": (
+                            c_entry_date.isoformat() if c_entry_date is not None else None
+                        ),
+                        "data_entrada_texto": c_entry_text,
+                        "data_final": (
+                            c_final_date.isoformat() if c_final_date is not None else None
+                        ),
+                        "data_final_texto": c_final_text,
+                        "status": cycle_status,
+                        "sei": cycle_sei,
+                        "resumo": cycle_summary,
+                    }
+                )
 
         identity_tuple = (mrae or "", instrument or "", clause or "", description)
         occurrence_counter[identity_tuple] += 1
@@ -344,10 +505,13 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
                 "sei_number": sei_number,
                 "object_summary": object_summary,
                 "arpe_entry_date": arpe_entry_date,
+                "arpe_entry_date_text": arpe_entry_date_text,
                 "arpe_final_date": arpe_final_date,
+                "arpe_final_date_text": arpe_final_date_text,
                 "arpe_status": arpe_status,
                 "sei_2": sei_2,
                 "summary": summary,
+                "arpe_ciclos": arpe_ciclos or None,
             }
         )
 

@@ -3,6 +3,17 @@ export interface ActivityContractLink {
   url: string | null;
 }
 
+export interface ArpeCycle {
+  ciclo: number;
+  data_entrada?: string | null;
+  data_entrada_texto?: string | null;
+  data_final?: string | null;
+  data_final_texto?: string | null;
+  status?: string | null;
+  sei?: string | null;
+  resumo?: string | null;
+}
+
 export interface ApiActivity {
   id: string;
   project_id: string;
@@ -33,10 +44,13 @@ export interface ApiActivity {
   observations: string | null;
   object_summary?: string | null;
   arpe_entry_date?: string | null;
+  arpe_entry_date_text?: string | null;
   arpe_final_date?: string | null;
+  arpe_final_date_text?: string | null;
   arpe_status?: string | null;
   sei_2?: string | null;
   summary?: string | null;
+  arpe_ciclos?: ArpeCycle[] | null;
   group_item: string | null;
   contract: string | null;
   contract_url?: string | null;
@@ -183,7 +197,10 @@ export interface Atividade {
   actual_start_date?: string | null;
   actual_end_date?: string | null;
   arpe_entry_date?: string | null;
+  arpe_entry_date_text?: string | null;
   arpe_final_date?: string | null;
+  arpe_final_date_text?: string | null;
+  arpe_ciclos?: ArpeCycle[];
   delay_justification_problem?: string | null;
   delay_justification_action?: string | null;
   delay_justification_responsible?: string | null;

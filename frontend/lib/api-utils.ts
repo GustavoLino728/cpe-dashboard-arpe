@@ -1,4 +1,4 @@
-import { StatusType, StatusDetail, Atividade, ApiActivity } from "./api-types";
+import { StatusType, StatusDetail, Atividade, ApiActivity, ArpeCycle } from "./api-types";
 
 export const statusMap: Record<StatusType, StatusDetail> = {
   ok: {
@@ -91,6 +91,33 @@ export function mapApiToAtividade(activity: ApiActivity): Atividade {
     }
   }
 
+  let normalizedCycles: ArpeCycle[] = [...(activity.arpe_ciclos ?? [])].sort(
+    (a, b) => a.ciclo - b.ciclo
+  );
+  if (
+    normalizedCycles.length === 0 &&
+    (activity.arpe_entry_date ||
+      activity.arpe_entry_date_text ||
+      activity.arpe_final_date ||
+      activity.arpe_final_date_text ||
+      activity.arpe_status ||
+      activity.sei_2 ||
+      activity.summary)
+  ) {
+    normalizedCycles = [
+      {
+        ciclo: 1,
+        data_entrada: activity.arpe_entry_date ?? null,
+        data_entrada_texto: activity.arpe_entry_date_text ?? null,
+        data_final: activity.arpe_final_date ?? null,
+        data_final_texto: activity.arpe_final_date_text ?? null,
+        status: activity.arpe_status ?? null,
+        sei: activity.sei_2 ?? null,
+        resumo: activity.summary ?? null,
+      },
+    ];
+  }
+
   return {
     id: activity.id,
     project_id: activity.project_id,
@@ -136,7 +163,10 @@ export function mapApiToAtividade(activity: ApiActivity): Atividade {
     actual_start_date: activity.actual_start_date,
     actual_end_date: activity.actual_end_date ?? null,
     arpe_entry_date: activity.arpe_entry_date ?? null,
+    arpe_entry_date_text: activity.arpe_entry_date_text ?? null,
     arpe_final_date: activity.arpe_final_date ?? null,
+    arpe_final_date_text: activity.arpe_final_date_text ?? null,
+    arpe_ciclos: normalizedCycles,
     delay_justification_problem: activity.delay_justification_problem ?? null,
     delay_justification_action: activity.delay_justification_action ?? null,
     delay_justification_responsible: activity.delay_justification_responsible ?? null,
