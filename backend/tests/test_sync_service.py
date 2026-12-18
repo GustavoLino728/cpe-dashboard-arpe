@@ -138,6 +138,29 @@ class TestSyncServiceAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.headers, {"Retry-After": "35"})
         self.assertIn("35s", str(ctx.exception.detail))
 
+    def test_apply_activity_fields_clamps_oversized_varchar_and_resets_new_date(self):
+        from datetime import date
+        from app.domain.activities.models import Activity
+
+        act = Activity(description="Ação inicial", new_date=date(2026, 12, 31))
+        long_nature = (
+            "Disponibilizar, para acesso público, os autos dos processos administrativos "
+            "cuja decisão tenha se tornado definitiva na esfera administrativa."
+        )
+        services._apply_activity_fields(
+            act,
+            {
+                "description": "Ação atualizada",
+                "nature": long_nature,
+                "status": "Concluído",
+                "new_date": None,
+            },
+        )
+        self.assertIsNone(act.new_date)
+        self.assertIsNotNone(act.nature)
+        self.assertLessEqual(len(act.nature), 100)
+        self.assertTrue(act.nature.endswith("…"))
+
 
 if __name__ == "__main__":
     unittest.main()
