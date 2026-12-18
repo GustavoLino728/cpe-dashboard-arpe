@@ -155,12 +155,10 @@ export async function fetchAtividades(): Promise<Atividade[]> {
   );
 }
 
-export async function fetchPaginatedAtividades(
+function buildActivitiesFilterParams(
   query: PaginatedActivitiesQuery = {}
-): Promise<PaginatedAtividades> {
+): URLSearchParams {
   const {
-    page = 1,
-    limit = 15,
     search = "",
     mrae = "",
     instrumento = "",
@@ -178,22 +176,27 @@ export async function fetchPaginatedAtividades(
   } = query;
 
   const params = new URLSearchParams();
-  params.append("page", page.toString());
-  params.append("limit", limit.toString());
   if (activityId) params.append("activity_id", activityId);
   if (search) params.append("search", search);
   if (mrae && mrae !== "todos") params.append("mrae", mrae);
-  if (instrumento && instrumento !== "todos") params.append("instrumento", instrumento);
+  if (instrumento && instrumento !== "todos")
+    params.append("instrumento", instrumento);
   if (ano_inicial) {
     params.append("ano_inicial", ano_inicial);
     if (mes_inicial) params.append("mes_inicial", mes_inicial);
-  } else if (mes_inicial && (mes_inicial.includes("-") || mes_inicial.includes("/"))) {
+  } else if (
+    mes_inicial &&
+    (mes_inicial.includes("-") || mes_inicial.includes("/"))
+  ) {
     params.append("mes_inicial", mes_inicial);
   }
   if (ano_final) {
     params.append("ano_final", ano_final);
     if (mes_final) params.append("mes_final", mes_final);
-  } else if (mes_final && (mes_final.includes("-") || mes_final.includes("/"))) {
+  } else if (
+    mes_final &&
+    (mes_final.includes("-") || mes_final.includes("/"))
+  ) {
     params.append("mes_final", mes_final);
   }
   if (executor && executor !== "todos" && executor !== "todas") {
@@ -205,6 +208,16 @@ export async function fetchPaginatedAtividades(
   if (project && project !== "todos") params.append("project", project);
   if (status && status !== "todos") params.append("status_filter", status);
   if (prazo && prazo !== "todos") params.append("prazo", prazo);
+  return params;
+}
+
+export async function fetchPaginatedAtividades(
+  query: PaginatedActivitiesQuery = {}
+): Promise<PaginatedAtividades> {
+  const { page = 1, limit = 15 } = query;
+  const params = buildActivitiesFilterParams(query);
+  params.set("page", page.toString());
+  params.set("limit", limit.toString());
 
   const res = await apiFetch<{
     total: number;
@@ -242,6 +255,81 @@ export async function fetchPaginatedAtividades(
     instrumentos: res.instrumentos ?? [],
     executores: res.executores ?? res.coordenadorias ?? [],
   };
+}
+
+function extractDownloadFilename(contentDisposition: string | null): string {
+  if (contentDisposition) {
+    const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;\s]+)/i);
+    if (utf8Match?.[1]) {
+      return decodeURIComponent(utf8Match[1]);
+    }
+    const basicMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+    if (basicMatch?.[1]) {
+      return basicMatch[1].trim();
+    }
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  return `atividades_arpe_${todayIso}.xlsx`;
+}
+
+export async function exportFilteredAtividadesExcel(
+  query: PaginatedActivitiesQuery = {},
+  isRetry = false
+): Promise<void> {
+  const params = buildActivitiesFilterParams(query);
+  const qs = params.toString();
+  const path = qs
+    ? `/api/v1/projects/activities/export?${qs}`
+    : "/api/v1/projects/activities/export";
+  const url = `${API_BASE}${path}`;
+
+  const token = getAccessToken();
+  const headers: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", headers });
+  } catch {
+    throw new ApiError("Não foi possível conectar ao servidor de API.", 503);
+  }
+
+  if (res.status === 401 && !isRetry) {
+    try {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        return await exportFilteredAtividadesExcel(query, true);
+      }
+    } catch {}
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("api-unauthorized"));
+    }
+  }
+
+  if (!res.ok) {
+    let detail = res.statusText || "Erro ao exportar arquivo Excel.";
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      }
+    } catch {}
+    throw new ApiError(detail, res.status);
+  }
+
+  const blob = await res.blob();
+  const filename = extractDownloadFilename(
+    res.headers.get("Content-Disposition")
+  );
+  const objectUrl = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.URL.revokeObjectURL(objectUrl);
 }
 
 export async function fetchSyncStatus(): Promise<ApiSyncStatus> {

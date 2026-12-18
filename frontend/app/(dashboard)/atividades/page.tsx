@@ -13,11 +13,17 @@ import {
 } from "@/components/atividades/ActivityFiltersSidebar";
 import { ActivitySummaryStrip } from "@/components/atividades/ActivitySummaryStrip";
 import {
+  exportFilteredAtividadesExcel,
   fetchPaginatedAtividades,
   ActivityKpis,
   Atividade,
 } from "@/lib/api";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
 
 const EMPTY_KPIS: ActivityKpis = {
   total: 0,
@@ -126,6 +132,8 @@ export default function AtividadesPage() {
   const [executores, setExecutores] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const latestRequestId = useRef(0);
 
@@ -505,6 +513,53 @@ export default function AtividadesPage() {
   const effectiveTotal = periodInverted ? 0 : total;
   const effectiveKpis = periodInverted ? EMPTY_KPIS : kpis;
 
+  const handleExportExcel = useCallback(async () => {
+    if (exporting || periodInverted) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      await exportFilteredAtividadesExcel({
+        activityId: activityIdParam,
+        search: activityIdParam ? "" : searchInput.trim(),
+        mrae: selectedMrae,
+        instrumento: selectedInstrumento,
+        ano_inicial: urlAnoInicial,
+        mes_inicial: urlAnoInicial ? selectedMesInicial : "",
+        ano_final: urlAnoFinal,
+        mes_final: urlAnoFinal ? selectedMesFinal : "",
+        executor: selectedExecutor,
+        project: selectedProject,
+        status: selectedStatus,
+        prazo: selectedPrazo,
+        responsavel: selectedResponsavel,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Não foi possível gerar o arquivo Excel.";
+      setExportError(msg);
+    } finally {
+      setExporting(false);
+    }
+  }, [
+    activityIdParam,
+    exporting,
+    periodInverted,
+    searchInput,
+    selectedExecutor,
+    selectedInstrumento,
+    selectedMesFinal,
+    selectedMesInicial,
+    selectedMrae,
+    selectedPrazo,
+    selectedProject,
+    selectedResponsavel,
+    selectedStatus,
+    urlAnoFinal,
+    urlAnoInicial,
+  ]);
+
   const availableProjects = useMemo(() => {
     const base = projetos.length > 0 ? projetos : ["Concessão", "Água"];
     return [...base].sort((a, b) => {
@@ -554,47 +609,94 @@ export default function AtividadesPage() {
         onClearAll={resetFilters}
       />
 
-      {/* Área Principal: Seletor de Tabela (Concessão / Água) + Faixa Compacta de 5 KPIs + Chips + Tabela */}
+      {/* Área Principal: Seletor de Tabela (Concessão / Água) + Exportação + Faixa Compacta de 5 KPIs + Chips + Tabela */}
       <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
-        <div
-          role="tablist"
-          aria-label="Selecionar tabela da planilha"
-          className="inline-flex flex-wrap items-center gap-1.5 self-start rounded-xl border border-line/40 bg-panel p-1"
-        >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Selecionar tabela da planilha"
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-line/40 bg-panel p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedProject === "todos"}
+              onClick={() => updateUrlFilters({ project: "todos" })}
+              className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                selectedProject === "todos"
+                  ? "bg-teal text-white shadow-sm"
+                  : "text-ink-soft hover:text-ink hover:bg-line/15"
+              }`}
+            >
+              Todas as tabelas
+            </button>
+            {availableProjects.map((proj) => {
+              const isSelected =
+                selectedProject.toLowerCase() === proj.toLowerCase();
+              return (
+                <button
+                  key={proj}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => updateUrlFilters({ project: proj })}
+                  className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    isSelected
+                      ? "bg-teal text-white shadow-sm"
+                      : "text-ink-soft hover:text-ink hover:bg-line/15"
+                  }`}
+                >
+                  {proj}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            role="tab"
-            aria-selected={selectedProject === "todos"}
-            onClick={() => updateUrlFilters({ project: "todos" })}
-            className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-              selectedProject === "todos"
-                ? "bg-teal text-white shadow-sm"
-                : "text-ink-soft hover:text-ink hover:bg-line/15"
-            }`}
+            onClick={handleExportExcel}
+            disabled={
+              exporting ||
+              effectiveLoading ||
+              periodInverted ||
+              effectiveTotal === 0
+            }
+            title={
+              effectiveTotal === 0
+                ? "Nenhuma atividade encontrada para exportar"
+                : `Baixar planilha Excel (.xlsx) com todas as ${effectiveTotal} atividades filtradas`
+            }
+            className="inline-flex items-center gap-2 font-sans text-[12.5px] font-semibold rounded-lg py-2 px-3.5 border border-teal/35 bg-teal text-white hover:bg-teal/90 active:scale-[0.98] transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Todas as tabelas
+            {exporting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>
+              {exporting
+                ? "Gerando Excel..."
+                : `Exportar Excel${!effectiveLoading ? ` (${effectiveTotal})` : ""}`}
+            </span>
           </button>
-          {availableProjects.map((proj) => {
-            const isSelected =
-              selectedProject.toLowerCase() === proj.toLowerCase();
-            return (
-              <button
-                key={proj}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => updateUrlFilters({ project: proj })}
-                className={`font-sans text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  isSelected
-                    ? "bg-teal text-white shadow-sm"
-                    : "text-ink-soft hover:text-ink hover:bg-line/15"
-                }`}
-              >
-                {proj}
-              </button>
-            );
-          })}
         </div>
+
+        {exportError && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-[12.5px] font-medium text-rose-600 dark:text-rose-400">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              {exportError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setExportError(null)}
+              aria-label="Fechar erro de exportação"
+              className="px-1.5 py-0.5 rounded hover:bg-rose-500/15 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         <ActivitySummaryStrip
           kpis={effectiveKpis}
