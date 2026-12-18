@@ -12,9 +12,11 @@ from app.domain.activities.models import Activity
 from app.domain.projects import router as projects_router
 from app.domain.projects.activity_query import (
     ActivityQueryParams,
+    build_activities_export_query,
     build_activities_select_and_kpis_queries,
     build_full_row_search_clause,
 )
+from app.domain.projects.excel_exporter import EXCEL_MEDIA_TYPE
 from app.domain.users.models import User
 
 
@@ -230,6 +232,67 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as ctx:
             await dep(current_user=servidor)
         self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_export_query_omits_pagination_limit_and_keeps_filters_and_ordering(self):
+        params = ActivityQueryParams(
+            page=3,
+            limit=15,
+            mrae="MRAE - I",
+            project="Água",
+            status_filter="pending",
+            reference_date=date(2026, 12, 18),
+        )
+        export_stmt = build_activities_export_query(params)
+        compiled = export_stmt.compile(dialect=postgresql.dialect())
+        sql_text = str(compiled)
+
+        self.assertNotIn("LIMIT", sql_text)
+        self.assertNotIn("OFFSET", sql_text)
+        self.assertIn("ORDER BY activities.start_date ASC NULLS LAST", sql_text)
+        self.assertIn("mrae - i", compiled.params.values())
+        self.assertIn("agua", compiled.params.values())
+
+    async def test_export_filtered_activities_excel_returns_xlsx_attachment(self):
+        now = datetime.now(timezone.utc)
+        proj_id = uuid4()
+        activity = Activity(
+            id=uuid4(),
+            project_id=proj_id,
+            source_row_key="row-exp-1",
+            mrae="MRAE - I",
+            instrument="Contrato de Produção de Água",
+            clause="3.2",
+            description="Dirimir dúvidas do contrato",
+            department=["DSAN"],
+            start_date=date(2026, 4, 2),
+            status="A Iniciar",
+            created_at=now,
+            updated_at=now,
+        )
+        fake_user = User(
+            name="Servidor",
+            email="servidor@arpe.pe.gov.br",
+            password_hash="hash",
+            role="servidor",
+            is_active=True,
+        )
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_FakeRowsResult([(activity, "Água")]))
+
+        response = await projects_router.export_filtered_activities_excel(
+            _=fake_user,
+            db=db,
+            project="Água",
+            mrae="MRAE - I",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.media_type, EXCEL_MEDIA_TYPE)
+        self.assertIn(
+            'attachment; filename="atividades_arpe_agua_',
+            response.headers.get("content-disposition", ""),
+        )
+        self.assertTrue(response.body.startswith(b"PK"))
 
 
 if __name__ == "__main__":
