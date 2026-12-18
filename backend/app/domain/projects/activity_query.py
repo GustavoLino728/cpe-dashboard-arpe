@@ -67,7 +67,7 @@ def build_status_predicates(today: date):
     Retorna as 4 expressoes booleanas mutuamente exclusivas alinhadas a RN01:
     (is_done, is_late, is_in_progress, is_to_start).
     """
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+    effective_deadline = Activity.deadline
     status_folded = _fold_sql_column(Activity.status)
 
     is_done = status_folded.like("%conclu%")
@@ -302,7 +302,7 @@ def build_activities_select_and_kpis_queries(params: ActivityQueryParams):
     safe_limit = max(1, min(params.limit, 500))
     offset = (safe_page - 1) * safe_limit
 
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+    effective_deadline = Activity.deadline
     items_stmt = (
         items_stmt.order_by(
             Activity.start_date.asc().nulls_last(),
@@ -325,7 +325,7 @@ def build_activities_export_query(params: ActivityQueryParams):
     (mesmos filtros combinados e mesma ordenação cronológica, sem paginação).
     """
     clauses, _ = build_activity_where_clauses(params)
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+    effective_deadline = Activity.deadline
 
     export_stmt = (
         select(Activity, Project.name.label("project_name"))
