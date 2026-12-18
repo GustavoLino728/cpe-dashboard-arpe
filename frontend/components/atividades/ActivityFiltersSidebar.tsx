@@ -491,7 +491,7 @@ export function ActivityFiltersSidebar({
         )}
 
         <p className="text-[11px] leading-snug text-ink-soft/80">
-          O ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}) é obrigatório para filtrar o período; o mês é opcional.
+          Filtra pelo Prazo inicial e Prazo final contratual. O ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}) é obrigatório; o mês é opcional.
         </p>
       </div>
 
