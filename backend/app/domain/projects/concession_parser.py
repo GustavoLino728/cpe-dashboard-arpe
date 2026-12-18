@@ -30,20 +30,36 @@ ACRONYMS = {
 
 ARPE_MAX_CYCLES = 5
 
-_ARPE_PREFIX_CYCLE_RE = re.compile(r"^([1-5])\s*[-º°.]?\s*(.+)$")
-_ARPE_SUFFIX_CYCLE_RE = re.compile(r"^(.+?)\s*[-#]?\s*([1-5])$")
+_ARPE_PREFIX_CYCLE_RE = re.compile(r"^([1-5])\s*[-º°ª._]?\s*(.+)$")
+_ARPE_SUFFIX_CYCLE_RE = re.compile(r"^(.+?)\s*[-#_º°ª]?\s*([1-5])$")
 
 _ARPE_ENTRY_ALIASES = {
     "data de entrada da arpe",
     "data entrada da arpe",
     "data de entrada arpe",
     "data entrada arpe",
+    "data inicial da arpe",
+    "data inicial arpe",
+    "data de inicio da arpe",
+    "data de inicio arpe",
+    "data inicio da arpe",
+    "data inicio arpe",
+    "prazo inicial da arpe",
+    "prazo inicial arpe",
+    "prazo de entrada da arpe",
+    "prazo entrada arpe",
 }
 _ARPE_FINAL_ALIASES = {
     "data de final da arpe",
     "data final da arpe",
     "data de final arpe",
     "data final arpe",
+    "data de fim da arpe",
+    "data fim da arpe",
+    "data fim arpe",
+    "prazo final da arpe",
+    "prazo final arpe",
+    "prazo de final da arpe",
 }
 _ARPE_STATUS_ALIASES = {"status", "status arpe", "status da arpe"}
 _ARPE_SEI_ALIASES = {"sei", "sei arpe", "numero sei", "processo sei"}
@@ -213,7 +229,7 @@ def parse_hybrid_date(val: Any) -> tuple[date | None, str | None]:
     """
     Trata colunas híbridas de prazo:
     - Se for data válida -> (date, None)
-    - Se for texto regulatório ('Não se aplica', '90 dias') -> (None, texto)
+    - Se for texto regulatório ('Não se aplica', '90 dias', '14/12') -> (None, texto)
     - Se for vazio -> (None, None)
     """
     text = clean_cell(val)
@@ -223,6 +239,51 @@ def parse_hybrid_date(val: Any) -> tuple[date | None, str | None]:
     if parsed is not None:
         return parsed, None
     return None, text
+
+
+_MONTH_CANONICAL_PT: dict[str, str] = {
+    "janeiro": "Janeiro",
+    "fevereiro": "Fevereiro",
+    "marco": "Março",
+    "abril": "Abril",
+    "maio": "Maio",
+    "junho": "Junho",
+    "julho": "Julho",
+    "agosto": "Agosto",
+    "setembro": "Setembro",
+    "outubro": "Outubro",
+    "novembro": "Novembro",
+    "dezembro": "Dezembro",
+}
+
+
+def _compose_month_year_fallback(
+    month_raw: str | None,
+    year_raw: str | None,
+) -> str | None:
+    """
+    Compõe rótulo textual ('Novembro/2026' ou '2026') quando a célula principal
+    de Prazo inicial/final Contratual está vazia mas Mês/Ano foram preenchidos na planilha.
+    """
+    m_clean = clean_cell(month_raw)
+    y_clean = clean_cell(year_raw)
+    if not m_clean and not y_clean:
+        return None
+
+    m_norm = normalize_header(m_clean) if m_clean else ""
+    y_norm = normalize_header(y_clean) if y_clean else ""
+
+    if m_norm == "nao se aplica" and (not y_norm or y_norm == "nao se aplica"):
+        return "Não se aplica"
+    if y_norm == "nao se aplica" and not m_norm:
+        return "Não se aplica"
+
+    month_label = _MONTH_CANONICAL_PT.get(m_norm, m_clean) if m_clean and m_norm != "nao se aplica" else None
+    year_label = y_clean if y_clean and y_norm != "nao se aplica" else None
+
+    if month_label and year_label:
+        return f"{month_label}/{year_label}"
+    return year_label or month_label
 
 
 def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
@@ -248,17 +309,33 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "periodicidade": "periodicity",
         "prazo inicial": "start_date",
         "prazo inicial contratual": "start_date",
+        "prazo inicial (contratual)": "start_date",
+        "data inicial": "start_date",
+        "data inicial contratual": "start_date",
+        "prazo de inicio": "start_date",
+        "prazo de inicio contratual": "start_date",
+        "mes inicial": "start_month",
+        "ano inicial": "start_year",
         "prazo final": "deadline",
         "prazo final contratual": "deadline",
+        "prazo final (contratual)": "deadline",
+        "data final": "deadline",
+        "data final contratual": "deadline",
+        "mes final": "end_month",
+        "ano final": "end_year",
         "prazo inicial realizado": "actual_start_date",
+        "prazo inicial (realizado)": "actual_start_date",
+        "data inicial realizada": "actual_start_date",
+        "data inicial realizado": "actual_start_date",
+        "inicio realizado": "actual_start_date",
         "prazo final realizado": "actual_end_date",
+        "prazo final (realizado)": "actual_end_date",
+        "data final realizada": "actual_end_date",
+        "data final realizado": "actual_end_date",
+        "fim realizado": "actual_end_date",
         "status da acao": "status",
         "observacoes": "observations",
         "resumo do objeto": "object_summary",
-        "data de entrada da arpe": "arpe_entry_date",
-        "data entrada da arpe": "arpe_entry_date",
-        "data de final da arpe": "arpe_final_date",
-        "data final da arpe": "arpe_final_date",
         "status": "arpe_status",
         "sei 1": "sei_number",
         "sei1": "sei_number",
@@ -270,6 +347,10 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "sei - 2": "sei_2",
         "resumo": "summary",
     }
+    for alias in _ARPE_ENTRY_ALIASES:
+        single_field_aliases.setdefault(alias, "arpe_entry_date")
+    for alias in _ARPE_FINAL_ALIASES:
+        single_field_aliases.setdefault(alias, "arpe_final_date")
 
     legacy_cycle_1_alias = {
         "entry_date": "arpe_entry_date",
@@ -392,7 +473,19 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
         contractual_deadline_text = read_field(row, "contractual_deadline_text")
         periodicity = normalize_periodicity(read_field(row, "periodicity"))
         start_date, initial_deadline_text = parse_hybrid_date(read_field(row, "start_date"))
+        if start_date is None and initial_deadline_text is None:
+            initial_deadline_text = _compose_month_year_fallback(
+                read_field(row, "start_month"),
+                read_field(row, "start_year"),
+            )
+
         deadline, final_deadline_text = parse_hybrid_date(read_field(row, "deadline"))
+        if deadline is None and final_deadline_text is None:
+            final_deadline_text = _compose_month_year_fallback(
+                read_field(row, "end_month"),
+                read_field(row, "end_year"),
+            )
+
         actual_start_date, _ = parse_hybrid_date(read_field(row, "actual_start_date"))
         actual_end_date, _ = parse_hybrid_date(read_field(row, "actual_end_date"))
         status = normalize_concession_status(read_field(row, "status"))
@@ -498,6 +591,7 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
                 "initial_deadline_text": initial_deadline_text,
                 "deadline": deadline,
                 "final_deadline_text": final_deadline_text,
+                "new_date": None,
                 "actual_start_date": actual_start_date,
                 "actual_end_date": actual_end_date,
                 "status": status,

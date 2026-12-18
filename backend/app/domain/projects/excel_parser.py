@@ -1,40 +1,52 @@
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 
 def parse_date(val):
-    if val is None:
+    if val is None or isinstance(val, bool):
         return None
     if isinstance(val, (datetime, date)):
         if isinstance(val, datetime):
             return val.date()
         return val
+    if isinstance(val, (int, float)):
+        serial = int(val)
+        if 20000 <= serial <= 80000:
+            return date(1899, 12, 30) + timedelta(days=serial)
+        return None
 
     val_str = str(val).strip()
+    if not val_str:
+        return None
 
-    match = re.search(r"(\d{4}[/\-]\d{1,2}[/\-]\d{1,2})", val_str)
-    if not match:
-        match = re.search(r"(\d{1,2}[/\-]\d{1,2}[/\-]\d{4})", val_str)
-    if not match:
-        match = re.search(r"(\d{1,2}[/\-]\d{1,2}[/\-]\d{2})", val_str)
-    if not match:
-        match = re.search(r"(\d{2}[/\-]\d{1,2}[/\-]\d{1,2})", val_str)
+    normalized = re.sub(r"\s*([/\-.])\s*", r"\1", val_str)
 
-    if match:
-        val_str = match.group(1)
+    patterns = (
+        r"(?<!\d)(\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2})(?!\d)",
+        r"(?<!\d)(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4})(?!\d)",
+        r"(?<!\d)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2})(?!\d)",
+        r"(?<!\d)(\d{2}[/\-]\d{1,2}[/\-]\d{1,2})(?!\d)",
+    )
+    for pat in patterns:
+        match = re.search(pat, normalized)
+        if match:
+            normalized = match.group(1)
+            break
 
     for fmt in (
         "%d/%m/%Y",
         "%d/%m/%y",
         "%d-%m-%Y",
         "%d-%m-%y",
+        "%d.%m.%Y",
         "%Y-%m-%d",
         "%Y/%m/%d",
+        "%Y.%m.%d",
         "%y-%m-%d",
         "%y/%m/%d",
     ):
         try:
-            return datetime.strptime(val_str, fmt).date()
+            return datetime.strptime(normalized, fmt).date()
         except ValueError:
             pass
     return None

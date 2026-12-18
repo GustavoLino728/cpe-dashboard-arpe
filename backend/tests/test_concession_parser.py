@@ -320,6 +320,82 @@ class TestConcessionParser(unittest.TestCase):
         self.assertEqual(partial_item["arpe_ciclos"][0]["data_final_texto"], "12/02")
         self.assertEqual(partial_item["arpe_ciclos"][0]["status"], "Em andamento")
 
+    def test_saves_all_prazo_dates_arpe_1_aliases_and_month_year_fallback(self):
+        headers = [
+            "MRAE",
+            "Instrumento",
+            "Ação",
+            "Prazo inicial Contratual",
+            "Mês inicial",
+            "Ano inicial",
+            "Prazo final Contratual",
+            "Mês final",
+            "Ano final",
+            "Prazo inicial realizado",
+            "Prazo final realizado",
+            "1 Data inicial da ARPE",
+            "1 Data final da ARPE",
+            "1 Status",
+            "1 SEI",
+        ]
+        rows = [
+            headers,
+            [
+                "MRAE - I",
+                "Contrato de Concessão",
+                "Aferir indicadores",
+                "02/04/2026",
+                "Abril",
+                "2026",
+                "29/09/2026",
+                "Setembro",
+                "2026",
+                "05/04/2026",
+                "22/11/2026",
+                "06/05/2026",
+                "07/05/2026",
+                "Concluído",
+                "0030200001.003776/2026-97",
+            ],
+            [
+                "MRAE - II",
+                "Contrato de Concessão",
+                "Analisar prorrogação",
+                "",
+                "novembro",
+                "2026",
+                "",
+                "Dezembro",
+                "2026",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ],
+        ]
+
+        parsed = parse_concession_sheet(rows)
+        self.assertEqual(len(parsed), 2)
+
+        first, second = parsed
+        self.assertEqual(first["start_date"], date(2026, 4, 2))
+        self.assertEqual(first["deadline"], date(2026, 9, 29))
+        self.assertEqual(first["actual_start_date"], date(2026, 4, 5))
+        self.assertEqual(first["actual_end_date"], date(2026, 11, 22))
+        self.assertIsNone(first["new_date"])
+        self.assertEqual(first["arpe_entry_date"], date(2026, 5, 6))
+        self.assertEqual(first["arpe_final_date"], date(2026, 5, 7))
+        self.assertEqual(first["arpe_ciclos"][0]["data_entrada"], "2026-05-06")
+        self.assertEqual(first["arpe_ciclos"][0]["data_final"], "2026-05-07")
+        self.assertEqual(first["arpe_ciclos"][0]["sei"], "0030200001.003776/2026-97")
+
+        self.assertIsNone(second["start_date"])
+        self.assertEqual(second["initial_deadline_text"], "Novembro/2026")
+        self.assertIsNone(second["deadline"])
+        self.assertEqual(second["final_deadline_text"], "Dezembro/2026")
+
 
 if __name__ == "__main__":
     unittest.main()

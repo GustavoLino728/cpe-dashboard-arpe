@@ -33,5 +33,13 @@ class TestExcelParser(unittest.TestCase):
         self.assertEqual(parse_date("12/08/26 DD/MM/YYYY"), date(2026, 8, 12))
         self.assertEqual(parse_date("04/08/2026 DD-MM-YYYY"), date(2026, 8, 4))
 
+    def test_parse_date_dots_spaces_serial_and_ignores_clauses_or_partial_ddmm(self):
+        self.assertEqual(parse_date("02.04.2026"), date(2026, 4, 2))
+        self.assertEqual(parse_date("02 / 04 / 2026"), date(2026, 4, 2))
+        self.assertEqual(parse_date(46370), date(2026, 12, 14))
+        self.assertIsNone(parse_date(True))
+        self.assertIsNone(parse_date("26.2.57"))
+        self.assertIsNone(parse_date("14/12"))
+
 if __name__ == "__main__":
     unittest.main()
