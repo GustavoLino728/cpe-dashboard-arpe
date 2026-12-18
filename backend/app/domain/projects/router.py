@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -10,7 +10,13 @@ from app.database.session import get_db
 from app.dependencies import CurrentUser, SyncAuthorizedUser
 from app.domain.projects.activity_query import (
     ActivityQueryParams,
+    query_activities_for_export,
     query_paginated_activities,
+)
+from app.domain.projects.excel_exporter import (
+    EXCEL_MEDIA_TYPE,
+    build_export_filename,
+    export_activities_to_excel_bytes,
 )
 from app.domain.projects.models import Project
 from app.domain.projects.schemas import (
@@ -144,6 +150,65 @@ async def list_paginated_activities(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(ve),
         )
+
+
+@router.get("/activities/export")
+async def export_filtered_activities_excel(
+    _: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+    activity_id: UUID | None = None,
+    search: str | None = None,
+    mrae: str | None = None,
+    instrumento: str | None = None,
+    mes_inicial: str | None = None,
+    ano_inicial: int | None = None,
+    mes_final: str | None = None,
+    ano_final: int | None = None,
+    executor: str | None = None,
+    coordenadoria: str | None = None,
+    responsavel: str | None = None,
+    project: str | None = None,
+    status_filter: str | None = None,
+    prazo: int | None = None,
+):
+    """
+    Exporta em Excel (.xlsx) todas as atividades correspondentes aos filtros aplicados
+    (sem limite de paginação), contendo todas as colunas extraídas da planilha oficial.
+    """
+    params = ActivityQueryParams(
+        activity_id=activity_id,
+        search=search,
+        mrae=mrae,
+        instrumento=instrumento,
+        mes_inicial=mes_inicial,
+        ano_inicial=ano_inicial,
+        mes_final=mes_final,
+        ano_final=ano_final,
+        executor=executor,
+        coordenadoria=coordenadoria,
+        responsavel=responsavel,
+        project=project,
+        status_filter=status_filter,
+        prazo=prazo,
+    )
+    try:
+        rows = await query_activities_for_export(db, params)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(ve),
+        )
+
+    xlsx_bytes = export_activities_to_excel_bytes(rows)
+    filename = build_export_filename(project=project)
+    return Response(
+        content=xlsx_bytes,
+        media_type=EXCEL_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
