@@ -59,8 +59,8 @@ export function ActivityTable({ activities }: ActivityTableProps) {
 
     const sorted = [...activities];
     sorted.sort((a, b) => {
-      const rawA = a[sortField as keyof Atividade];
-      const rawB = b[sortField as keyof Atividade];
+      const rawA = resolveActivitySortValue(a, sortField);
+      const rawB = resolveActivitySortValue(b, sortField);
       const emptyA = rawA === null || rawA === undefined || rawA === "" || rawA === "—";
       const emptyB = rawB === null || rawB === undefined || rawB === "" || rawB === "—";
 
@@ -140,7 +140,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                 onClick={() => handleSort("arpe_entry_date")}
                 className={arpeHeaderClass}
               >
-                Data Entrada ARPE {renderSortIcon("arpe_entry_date")}
+                Data Entrada ARPE (1–5) {renderSortIcon("arpe_entry_date")}
               </th>
               <th
                 onClick={() => handleSort("arpe_final_date")}
@@ -317,6 +317,50 @@ function renderInstrumentOrContract(
 }
 
 const ARPE_CYCLE_SLOTS = [1, 2, 3, 4, 5] as const;
+
+function resolveActivitySortValue(
+  activity: Atividade,
+  field: SortField
+): string | number | null | undefined {
+  if (field === "data_inicio") {
+    return activity.data_inicio ?? activity.initial_deadline_text ?? null;
+  }
+  if (field === "data_fim") {
+    return activity.data_fim ?? activity.final_deadline_text ?? null;
+  }
+  if (field === "arpe_entry_date") {
+    const cycles = activity.arpe_ciclos ?? [];
+    for (let idx = cycles.length - 1; idx >= 0; idx -= 1) {
+      const candidate =
+        cycles[idx].data_entrada ?? cycles[idx].data_entrada_texto?.trim();
+      if (candidate) return candidate;
+    }
+    return activity.arpe_entry_date ?? activity.arpe_entry_date_text ?? null;
+  }
+  if (field === "arpe_final_date") {
+    const cycles = activity.arpe_ciclos ?? [];
+    for (let idx = cycles.length - 1; idx >= 0; idx -= 1) {
+      const candidate =
+        cycles[idx].data_final ?? cycles[idx].data_final_texto?.trim();
+      if (candidate) return candidate;
+    }
+    return activity.arpe_final_date ?? activity.arpe_final_date_text ?? null;
+  }
+  if (field === "sei_2") {
+    const cycles = activity.arpe_ciclos ?? [];
+    for (let idx = cycles.length - 1; idx >= 0; idx -= 1) {
+      const candidate = cycles[idx].sei?.trim();
+      if (candidate) return candidate;
+    }
+    return activity.sei_2 ?? null;
+  }
+
+  const direct = activity[field as keyof Atividade];
+  if (typeof direct === "string" || typeof direct === "number") {
+    return direct;
+  }
+  return null;
+}
 
 function formatCycleHybridDate(
   isoDate?: string | null,
@@ -538,7 +582,6 @@ function ActivityDetailsModal({
             }
             onNotifyEmpty={onNotifyEmpty}
           />
-          <DetailItem label="Nova data" value={formatDateFull(activity.new_date)} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Prazo inicial realizado" value={formatDateFull(activity.actual_start_date)} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Prazo final realizado" value={formatDateFull(activity.actual_end_date)} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="SEI Geral" value={activity.sei_number} onNotifyEmpty={onNotifyEmpty} />
@@ -566,6 +609,27 @@ function ArpeCyclesModalSection({
   const cycleByNumber = new Map<number, ArpeCycle>(
     (activity.arpe_ciclos ?? []).map((cycle) => [cycle.ciclo, cycle])
   );
+  if (
+    !cycleByNumber.has(1) &&
+    (activity.arpe_entry_date ||
+      activity.arpe_entry_date_text ||
+      activity.arpe_final_date ||
+      activity.arpe_final_date_text ||
+      activity.arpe_status ||
+      activity.sei_2 ||
+      activity.summary)
+  ) {
+    cycleByNumber.set(1, {
+      ciclo: 1,
+      data_entrada: activity.arpe_entry_date ?? null,
+      data_entrada_texto: activity.arpe_entry_date_text ?? null,
+      data_final: activity.arpe_final_date ?? null,
+      data_final_texto: activity.arpe_final_date_text ?? null,
+      status: activity.arpe_status ?? null,
+      sei: activity.sei_2 ?? null,
+      resumo: activity.summary ?? null,
+    });
+  }
   const filledCount = cycleByNumber.size;
 
   return (
