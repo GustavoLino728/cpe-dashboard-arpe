@@ -119,10 +119,10 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                 Executor ARPE {renderSortIcon("responsavel")}
               </th>
               <th onClick={() => handleSort("data_inicio")} className={headerClass}>
-                Prazo Inicial Contratual {renderSortIcon("data_inicio")}
+                Prazo Inicial {renderSortIcon("data_inicio")}
               </th>
               <th onClick={() => handleSort("data_fim")} className={headerClass}>
-                Prazo Final Contratual {renderSortIcon("data_fim")}
+                Prazo Final {renderSortIcon("data_fim")}
               </th>
               <th onClick={() => handleSort("status")} className={headerClass}>
                 Status {renderSortIcon("status")}
@@ -193,7 +193,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                   {renderHybridDateValue(
                     activity.data_inicio,
                     activity.initial_deadline_text,
-                    "Prazo Inicial Contratual",
+                    "Prazo Inicial",
                     notifyEmptyField
                   )}
                 </td>
@@ -201,7 +201,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                   {renderHybridDateValue(
                     activity.data_fim,
                     activity.final_deadline_text,
-                    "Prazo Final Contratual",
+                    "Prazo Final",
                     notifyEmptyField
                   )}
                 </td>
@@ -565,7 +565,7 @@ function ActivityDetailsModal({
             onNotifyEmpty={onNotifyEmpty}
           />
           <DetailItem
-            label="Prazo inicial contratual"
+            label="Prazo inicial"
             value={
               activity.data_inicio
                 ? formatDateFull(activity.data_inicio)
@@ -574,7 +574,7 @@ function ActivityDetailsModal({
             onNotifyEmpty={onNotifyEmpty}
           />
           <DetailItem
-            label="Prazo final contratual"
+            label="Prazo final"
             value={
               activity.deadline
                 ? formatDateFull(activity.deadline)

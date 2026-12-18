@@ -73,7 +73,7 @@ export function isCombinedSector(name: string): boolean {
 }
 
 export function mapApiToAtividade(activity: ApiActivity): Atividade {
-  const prazoAtivo = activity.deadline;
+  const prazoAtivo = activity.new_date ?? activity.deadline;
 
   const executors = (activity.department ?? [])
     .map(cleanCoordenadoriaName)

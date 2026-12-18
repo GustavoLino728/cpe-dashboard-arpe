@@ -164,7 +164,7 @@ def build_export_row_values(
     project_name: str,
     today: date,
 ) -> list[Any]:
-    effective_deadline = activity.deadline
+    effective_deadline = activity.new_date or activity.deadline
     effective_status = classify_effective_status(
         activity.status, effective_deadline, today
     )

@@ -106,7 +106,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("contrato de concessao", items_compiled.params.values())
         self.assertIn("dsan", items_compiled.params.values())
         self.assertIn("activities.start_date IS NOT NULL", items_sql)
-        self.assertIn("activities.deadline IS NOT NULL", items_sql)
+        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", items_sql)
         self.assertIn("ORDER BY activities.start_date ASC NULLS LAST", items_sql)
         self.assertIn("activities.id ASC", items_sql)
         self.assertIn(date(2026, 4, 1), items_compiled.params.values())
