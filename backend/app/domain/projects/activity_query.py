@@ -319,6 +319,44 @@ def build_activities_select_and_kpis_queries(params: ActivityQueryParams):
     return items_stmt, kpis_stmt
 
 
+def build_activities_export_query(params: ActivityQueryParams):
+    """
+    Constrói a query SQLAlchemy para exportação completa do recorte filtrado
+    (mesmos filtros combinados e mesma ordenação cronológica, sem paginação).
+    """
+    clauses, _ = build_activity_where_clauses(params)
+    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+
+    export_stmt = (
+        select(Activity, Project.name.label("project_name"))
+        .select_from(Activity)
+        .join(Project, Project.id == Activity.project_id)
+    )
+    if clauses:
+        export_stmt = export_stmt.where(*clauses)
+
+    export_stmt = export_stmt.order_by(
+        Activity.start_date.asc().nulls_last(),
+        effective_deadline.asc().nulls_last(),
+        Project.name.asc(),
+        Activity.mrae.asc().nulls_last(),
+        Activity.step_number.asc().nulls_last(),
+        Activity.created_at.asc(),
+        Activity.id.asc(),
+    )
+    return export_stmt
+
+
+async def query_activities_for_export(
+    db: AsyncSession,
+    params: ActivityQueryParams,
+) -> list[tuple[Activity, str]]:
+    """Executa a busca completa sem paginação para geração do arquivo Excel."""
+    export_stmt = build_activities_export_query(params)
+    rows = (await db.execute(export_stmt)).all()
+    return [(activity, project_name) for activity, project_name in rows]
+
+
 async def _load_filter_metadata(
     db: AsyncSession,
 ) -> tuple[list[str], list[str], list[str], list[str]]:
