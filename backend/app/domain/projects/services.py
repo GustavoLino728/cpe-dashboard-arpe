@@ -119,11 +119,12 @@ async def _ensure_coordenadorias(
 ) -> None:
     """Registra áreas executoras novas em uma única consulta + insert em lote."""
     unique_departments = {
-        dept.strip()
+        _clamp_varchar(dept.strip(), 100)
         for row in activities_data
         for dept in (row.get("department") or [])
         if dept and dept.strip()
     }
+    unique_departments.discard(None)
     if not unique_departments:
         return
 
@@ -134,6 +135,34 @@ async def _ensure_coordenadorias(
 
     for dept_name in sorted(unique_departments - existing_names):
         session.add(Coordenadoria(name=dept_name, emails=[]))
+
+
+_ACTIVITY_VARCHAR_LIMITS: dict[str, int] = {
+    "source_row_key": 64,
+    "mrae": 50,
+    "instrument": 255,
+    "contract": 255,
+    "phase": 100,
+    "thematic_group": 255,
+    "group_item": 255,
+    "nature": 100,
+    "primary_responsible": 255,
+    "periodicity": 150,
+    "status": 50,
+    "arpe_status": 100,
+    "step_number": 50,
+}
+
+
+def _clamp_varchar(value: str | None, max_len: int) -> str | None:
+    """Protege colunas VARCHAR(N) contra textos acidentalmente longos na planilha."""
+    if value is None or not isinstance(value, str):
+        return value
+    if len(value) <= max_len:
+        return value
+    if max_len <= 1:
+        return value[:max_len]
+    return f"{value[: max_len - 1].rstrip()}…"
 
 
 def _apply_activity_fields(activity: Activity, row: dict) -> None:
@@ -160,6 +189,7 @@ def _apply_activity_fields(activity: Activity, row: dict) -> None:
         "initial_deadline_text",
         "deadline",
         "final_deadline_text",
+        "new_date",
         "actual_start_date",
         "actual_end_date",
         "status",
@@ -176,7 +206,11 @@ def _apply_activity_fields(activity: Activity, row: dict) -> None:
         "arpe_ciclos",
     )
     for field in updatable_fields:
-        setattr(activity, field, row.get(field))
+        val = row.get(field)
+        max_len = _ACTIVITY_VARCHAR_LIMITS.get(field)
+        if max_len is not None and isinstance(val, str):
+            val = _clamp_varchar(val, max_len)
+        setattr(activity, field, val)
 
 
 async def save_extracted_data(
