@@ -7,6 +7,7 @@ from app.domain.projects.activity_filters import (
     escape_like_term,
     fold_accents,
     matches_period_scope,
+    normalize_period_ref,
     normalize_status_filter_key,
     parse_month_bounds,
     resolve_period_bounds,
@@ -120,10 +121,17 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertEqual(classify_effective_status("Em andamento", date(2026, 11, 20), ref), "Atrasado")
         self.assertEqual(classify_effective_status("Concluído", date(2025, 1, 1), ref), "Concluído")
 
-    def test_matches_period_scope_rn04_strict_start_and_end_bounds(self):
+    def test_matches_period_scope_rn04_milestone_and_explicit_ref_modes(self):
         dec_start = date(2026, 12, 1)
         dec_end = date(2026, 12, 31)
         end_2027 = date(2027, 12, 31)
+
+        # Normalização de periodo_ref
+        self.assertEqual(normalize_period_ref(None), "ambos")
+        self.assertEqual(normalize_period_ref("final"), "final")
+        self.assertEqual(normalize_period_ref("prazo_inicial"), "inicial")
+        with self.assertRaises(ValueError):
+            normalize_period_ref("invalido")
 
         # Sem filtro: exibe inclusive sem datas
         self.assertTrue(matches_period_scope(None, None, None, None))
@@ -131,26 +139,58 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertFalse(matches_period_scope(None, None, dec_start, None))
         self.assertFalse(matches_period_scope(None, None, None, dec_end))
 
-        # Início em Dezembro NÃO deve exibir itens iniciados em Novembro
-        self.assertFalse(matches_period_scope(date(2026, 11, 15), None, dec_start, None))
-        self.assertFalse(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), dec_start, dec_end))
-        self.assertFalse(matches_period_scope(date(2026, 11, 23), date(2027, 2, 21), dec_start, end_2027))
+        # Caso real reportado: atividade iniciada em Nov/2026 com prazo final em Nov/2027
+        # DEVE aparecer no filtro Dez/2026..Dez/2027 no modo padrão ('ambos') e em 'final'
+        self.assertTrue(
+            matches_period_scope(date(2026, 11, 23), date(2027, 11, 23), dec_start, end_2027)
+        )
+        self.assertTrue(
+            matches_period_scope(
+                date(2026, 11, 23), date(2027, 11, 23), dec_start, end_2027, "final"
+            )
+        )
+        self.assertFalse(
+            matches_period_scope(
+                date(2026, 11, 23), date(2027, 11, 23), dec_start, end_2027, "inicial"
+            )
+        )
 
-        # Regressão reportada: Dez/2026..Dez/2026 NÃO deve exibir item que termina em 05/01/2027
-        self.assertFalse(matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end))
-        # Nem item sem prazo final ("Não se aplica") quando o filtro Fim é informado
-        self.assertFalse(matches_period_scope(date(2026, 12, 15), None, dec_start, dec_end))
+        # Atividade de 35 anos (Abr/2026..Abr/2061) NÃO polui o recorte Dez/2026..Dez/2027
+        self.assertFalse(
+            matches_period_scope(date(2026, 4, 2), date(2061, 4, 2), dec_start, end_2027)
+        )
 
-        # Quando ambos os prazos cabem dentro de [Início .. Fim], exibe normalmente
-        self.assertTrue(matches_period_scope(date(2026, 12, 1), date(2026, 12, 31), dec_start, dec_end))
-        self.assertTrue(matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), dec_start, end_2027))
-        self.assertTrue(matches_period_scope(date(2027, 1, 2), date(2027, 12, 31), dec_start, end_2027))
+        # Atividade iniciada em Nov/2027 com fim em 2032 aparece em 'ambos' e 'inicial', não em 'final'
+        self.assertTrue(
+            matches_period_scope(date(2027, 11, 23), date(2032, 11, 23), dec_start, end_2027)
+        )
+        self.assertTrue(
+            matches_period_scope(
+                date(2027, 11, 23), date(2032, 11, 23), dec_start, end_2027, "inicial"
+            )
+        )
+        self.assertFalse(
+            matches_period_scope(
+                date(2027, 11, 23), date(2032, 11, 23), dec_start, end_2027, "final"
+            )
+        )
 
-        # Apenas period_start informado: exige start_date >= period_start (aceita sem prazo final)
+        # Em Dez/2026..Dez/2026, atividade 01/12/2026..05/01/2027 entra em 'ambos'/'inicial', mas sai em 'final'
+        self.assertTrue(
+            matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end)
+        )
+        self.assertFalse(
+            matches_period_scope(
+                date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end, "final"
+            )
+        )
+
+        # Apenas period_start informado ('ambos'): start >= period_start OU deadline >= period_start
         self.assertTrue(matches_period_scope(date(2026, 12, 1), None, dec_start, None))
-        self.assertFalse(matches_period_scope(None, date(2026, 12, 20), dec_start, None))
+        self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), dec_start, None))
+        self.assertFalse(matches_period_scope(date(2026, 11, 15), date(2026, 11, 30), dec_start, None))
 
-        # Apenas period_end informado: exige effective_deadline <= period_end
+        # Apenas period_end informado ('ambos'): exige effective_deadline <= period_end
         self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), None, dec_end))
         self.assertTrue(matches_period_scope(None, date(2026, 12, 20), None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), None, None, dec_end))

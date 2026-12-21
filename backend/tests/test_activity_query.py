@@ -107,6 +107,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dsan", items_compiled.params.values())
         self.assertIn("activities.start_date IS NOT NULL", items_sql)
         self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", items_sql)
+        self.assertIn(" OR ", items_sql)
         self.assertIn("ORDER BY activities.start_date ASC NULLS LAST", items_sql)
         self.assertIn("activities.id ASC", items_sql)
         self.assertIn(date(2026, 4, 1), items_compiled.params.values())
@@ -114,6 +115,34 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
 
         for alias in ("total", "concluidas", "atrasadas", "em_andamento", "a_iniciar"):
             self.assertIn(f"AS {alias}", kpis_sql)
+
+    def test_period_ref_modes_compile_distinct_sql_predicates(self):
+        final_stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(
+                mes_inicial="12",
+                ano_inicial=2026,
+                mes_final="12",
+                ano_final=2027,
+                periodo_ref="final",
+            )
+        )
+        final_sql = str(final_stmt.compile(dialect=postgresql.dialect()))
+        self.assertNotIn("activities.start_date >=", final_sql)
+        self.assertIn("coalesce(activities.new_date, activities.deadline) >=", final_sql)
+        self.assertIn("coalesce(activities.new_date, activities.deadline) <=", final_sql)
+
+        inicial_stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(
+                mes_inicial="12",
+                ano_inicial=2026,
+                mes_final="12",
+                ano_final=2027,
+                periodo_ref="inicial",
+            )
+        )
+        inicial_sql = str(inicial_stmt.compile(dialect=postgresql.dialect()))
+        self.assertIn("activities.start_date >=", inicial_sql)
+        self.assertIn("activities.start_date <=", inicial_sql)
 
     async def test_list_paginated_activities_returns_kpis_and_dynamic_options(self):
         now = datetime.now(timezone.utc)

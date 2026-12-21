@@ -2,9 +2,19 @@
 
 import React from "react";
 import { Filter, RotateCcw, Search, X } from "lucide-react";
+import type { PeriodRefType } from "@/lib/api";
 
 export const MIN_FILTER_YEAR = 2024;
 export const MAX_FILTER_YEAR = 2100;
+
+export const PERIOD_REF_OPTIONS: ReadonlyArray<{
+  value: PeriodRefType;
+  label: string;
+}> = [
+  { value: "ambos", label: "Início ou Fim no período" },
+  { value: "final", label: "Apenas Prazo Final" },
+  { value: "inicial", label: "Apenas Prazo Inicial" },
+];
 
 export const MONTH_OPTIONS = [
   { value: "1", label: "Janeiro" },
@@ -56,6 +66,7 @@ export interface ActivitySidebarFiltersState {
   mesInicial: string;
   anoFinal: string;
   mesFinal: string;
+  periodoRef: PeriodRefType;
   executor: string;
   status: string;
   prazo: string;
@@ -81,6 +92,7 @@ interface ActivityFiltersSidebarProps {
   onAnoFinalChange: (val: string) => void;
   onClearAnoFinal?: () => void;
   onMesFinalChange: (val: string) => void;
+  onPeriodoRefChange: (val: PeriodRefType) => void;
   onClearPeriod: () => void;
   onExecutorChange: (val: string) => void;
   onStatusChange: (val: string) => void;
@@ -131,6 +143,7 @@ export function ActivityFiltersSidebar({
   onAnoFinalChange,
   onClearAnoFinal,
   onMesFinalChange,
+  onPeriodoRefChange,
   onClearPeriod,
   onExecutorChange,
   onStatusChange,
@@ -149,7 +162,11 @@ export function ActivityFiltersSidebar({
   const endYearInvalidFeedback =
     trimmedEndYear.length >= 4 && !endYearValid;
   const hasAnyPeriodValue = Boolean(
-    filters.anoInicial || filters.mesInicial || filters.anoFinal || filters.mesFinal
+    filters.anoInicial ||
+      filters.mesInicial ||
+      filters.anoFinal ||
+      filters.mesFinal ||
+      filters.periodoRef !== "ambos"
   );
 
   return (
@@ -319,6 +336,27 @@ export function ActivityFiltersSidebar({
           )}
         </div>
 
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="periodoRefSelect"
+            className="text-[11px] font-medium text-ink-soft"
+          >
+            Considerar data de
+          </label>
+          <select
+            id="periodoRefSelect"
+            value={filters.periodoRef}
+            onChange={(e) => onPeriodoRefChange(e.target.value as PeriodRefType)}
+            className={selectClassName}
+          >
+            {PERIOD_REF_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Início */}
         <div className="flex flex-col gap-1.5 rounded-lg border border-line/35 bg-bg/20 p-2.5">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
@@ -341,11 +379,10 @@ export function ActivityFiltersSidebar({
               </div>
               <input
                 id="anoInicialInput"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={MIN_FILTER_YEAR}
-                max={MAX_FILTER_YEAR}
-                step={1}
+                maxLength={4}
+                autoComplete="off"
                 list="concessao-years-datalist"
                 placeholder="Ex.: 2026"
                 value={filters.anoInicial}
@@ -422,13 +459,12 @@ export function ActivityFiltersSidebar({
               </div>
               <input
                 id="anoFinalInput"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={MIN_FILTER_YEAR}
-                max={MAX_FILTER_YEAR}
-                step={1}
+                maxLength={4}
+                autoComplete="off"
                 list="concessao-years-datalist"
-                placeholder="Ex.: 2026"
+                placeholder="Ex.: 2027"
                 value={filters.anoFinal}
                 onChange={(e) => onAnoFinalChange(e.target.value)}
                 aria-invalid={endYearInvalidFeedback}
@@ -491,7 +527,7 @@ export function ActivityFiltersSidebar({
         )}
 
         <p className="text-[11px] leading-snug text-ink-soft/80">
-          O ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}) é obrigatório para filtrar o período; o mês é opcional.
+          Informe o ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}); o mês é opcional. Por padrão, exibe ações com Prazo Inicial ou Prazo Final dentro do intervalo.
         </p>
       </div>
 
