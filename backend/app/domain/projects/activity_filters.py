@@ -225,7 +225,7 @@ def matches_period_scope(
     - 'ambos' (padrão):
       * Com Início e Fim: Prazo Inicial dentro de [Início..Fim] OU Prazo Final dentro de [Início..Fim];
       * Apenas Início: Prazo Inicial >= Início OU Prazo Final >= Início;
-      * Apenas Fim: Prazo Final <= Fim.
+      * Apenas Fim: Prazo Final <= Fim (independente do Prazo Inicial).
     - 'final': exige Prazo Final dentro de [Início..Fim] (respeitando limites abertos).
     - 'inicial': exige Prazo Inicial dentro de [Início..Fim] (respeitando limites abertos).
     """

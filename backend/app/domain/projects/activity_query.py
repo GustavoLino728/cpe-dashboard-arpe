@@ -184,7 +184,7 @@ def build_period_filter_clause(
     - 'ambos' (padrão):
       * Início e Fim informados: start_date em [Início..Fim] OU effective_deadline em [Início..Fim];
       * Apenas Início informado: start_date >= Início OU effective_deadline >= Início;
-      * Apenas Fim informado: effective_deadline <= Fim.
+      * Apenas Fim informado: effective_deadline <= Fim (independente do Prazo Inicial).
     - 'final': effective_deadline em [Início..Fim].
     - 'inicial': start_date em [Início..Fim].
     """
