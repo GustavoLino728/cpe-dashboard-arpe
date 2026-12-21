@@ -17,7 +17,6 @@ import {
   fetchPaginatedAtividades,
   ActivityKpis,
   Atividade,
-  PeriodRefType,
 } from "@/lib/api";
 import {
   AlertTriangle,
@@ -40,17 +39,6 @@ const STATUS_LABELS: Record<string, string> = {
   ok: "Concluído",
   late: "Atrasado",
 };
-
-const PERIOD_REF_LABELS: Record<PeriodRefType, string> = {
-  ambos: "Início ou Fim",
-  final: "Apenas Prazo Final",
-  inicial: "Apenas Prazo Inicial",
-};
-
-function parsePeriodRefParam(raw: string | null): PeriodRefType {
-  if (raw === "final" || raw === "inicial") return raw;
-  return "ambos";
-}
 
 const MONTH_NAME_BY_VALUE: Record<string, string> = Object.fromEntries(
   MONTH_OPTIONS.map((m) => [m.value, m.label])
@@ -106,7 +94,6 @@ export default function AtividadesPage() {
   const selectedMesInicial = parsedStart.mes;
   const urlAnoFinal = parsedEnd.ano;
   const selectedMesFinal = parsedEnd.mes;
-  const selectedPeriodoRef = parsePeriodRefParam(searchParams.get("periodo_ref"));
 
   const selectedExecutor =
     searchParams.get("executor") || searchParams.get("coordenadoria") || "todos";
@@ -175,7 +162,6 @@ export default function AtividadesPage() {
         mes_inicial: overrides.mes_inicial ?? selectedMesInicial,
         ano_final: overrides.ano_final ?? urlAnoFinal,
         mes_final: overrides.mes_final ?? selectedMesFinal,
-        periodo_ref: overrides.periodo_ref ?? selectedPeriodoRef,
         executor: overrides.executor ?? selectedExecutor,
         project: overrides.project ?? selectedProject,
         status: overrides.status ?? selectedStatus,
@@ -194,9 +180,6 @@ export default function AtividadesPage() {
       if (merged.ano_final && isValidFilterYear(merged.ano_final)) {
         next.set("ano_final", merged.ano_final);
         if (merged.mes_final) next.set("mes_final", merged.mes_final);
-      }
-      if (merged.periodo_ref && merged.periodo_ref !== "ambos") {
-        next.set("periodo_ref", merged.periodo_ref);
       }
       if (merged.executor && merged.executor !== "todos" && merged.executor !== "todas")
         next.set("executor", merged.executor);
@@ -220,7 +203,6 @@ export default function AtividadesPage() {
       selectedMesInicial,
       urlAnoFinal,
       selectedMesFinal,
-      selectedPeriodoRef,
       selectedExecutor,
       selectedProject,
       selectedStatus,
@@ -253,7 +235,6 @@ export default function AtividadesPage() {
         mes_inicial: urlAnoInicial ? selectedMesInicial : "",
         ano_final: urlAnoFinal,
         mes_final: urlAnoFinal ? selectedMesFinal : "",
-        periodo_ref: selectedPeriodoRef,
         executor: selectedExecutor,
         project: selectedProject,
         status: selectedStatus,
@@ -303,7 +284,6 @@ export default function AtividadesPage() {
     selectedMesInicial,
     urlAnoFinal,
     selectedMesFinal,
-    selectedPeriodoRef,
     periodInverted,
     selectedExecutor,
     selectedProject,
@@ -389,13 +369,6 @@ export default function AtividadesPage() {
     [updateUrlFilters]
   );
 
-  const handlePeriodoRefChange = useCallback(
-    (val: PeriodRefType) => {
-      updateUrlFilters({ periodo_ref: val });
-    },
-    [updateUrlFilters]
-  );
-
   const handleProjectChange = useCallback(
     (nextProject: string) => {
       // Ao alternar de aba (Concessão <-> Água), limpa Instrumento para evitar conflito de contrato entre abas
@@ -420,7 +393,6 @@ export default function AtividadesPage() {
       mes_inicial: "",
       ano_final: "",
       mes_final: "",
-      periodo_ref: "ambos",
     });
   }, [updateUrlFilters]);
 
@@ -481,13 +453,6 @@ export default function AtividadesPage() {
         onRemove: handleClearAnoFinal,
       });
     }
-    if (selectedPeriodoRef !== "ambos" && (urlAnoInicial || urlAnoFinal)) {
-      chips.push({
-        key: "periodo_ref",
-        label: `Referência: ${PERIOD_REF_LABELS[selectedPeriodoRef]}`,
-        onRemove: () => updateUrlFilters({ periodo_ref: "ambos" }),
-      });
-    }
     if (selectedExecutor !== "todos" && selectedExecutor !== "todas") {
       chips.push({
         key: "executor",
@@ -542,7 +507,6 @@ export default function AtividadesPage() {
     selectedMesInicial,
     urlAnoFinal,
     selectedMesFinal,
-    selectedPeriodoRef,
     selectedExecutor,
     selectedStatus,
     selectedPrazo,
@@ -560,8 +524,7 @@ export default function AtividadesPage() {
     Boolean(anoInicialInput) ||
     Boolean(mesInicialInput) ||
     Boolean(anoFinalInput) ||
-    Boolean(mesFinalInput) ||
-    selectedPeriodoRef !== "ambos";
+    Boolean(mesFinalInput);
 
   const effectiveLoading = periodInverted ? false : loading;
   const effectiveError = periodInverted ? null : error;
@@ -583,7 +546,6 @@ export default function AtividadesPage() {
         mes_inicial: urlAnoInicial ? selectedMesInicial : "",
         ano_final: urlAnoFinal,
         mes_final: urlAnoFinal ? selectedMesFinal : "",
-        periodo_ref: selectedPeriodoRef,
         executor: selectedExecutor,
         project: selectedProject,
         status: selectedStatus,
@@ -609,7 +571,6 @@ export default function AtividadesPage() {
     selectedMesFinal,
     selectedMesInicial,
     selectedMrae,
-    selectedPeriodoRef,
     selectedPrazo,
     selectedProject,
     selectedResponsavel,
@@ -639,7 +600,6 @@ export default function AtividadesPage() {
           mesInicial: mesInicialInput,
           anoFinal: anoFinalInput,
           mesFinal: mesFinalInput,
-          periodoRef: selectedPeriodoRef,
           executor: selectedExecutor,
           status: selectedStatus,
           prazo: selectedPrazo,
@@ -662,7 +622,6 @@ export default function AtividadesPage() {
         onAnoFinalChange={handleAnoFinalChange}
         onClearAnoFinal={handleClearAnoFinal}
         onMesFinalChange={handleMesFinalChange}
-        onPeriodoRefChange={handlePeriodoRefChange}
         onClearPeriod={handleClearPeriod}
         onExecutorChange={(val) => updateUrlFilters({ executor: val })}
         onStatusChange={(val) => updateUrlFilters({ status: val })}
