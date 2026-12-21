@@ -221,6 +221,8 @@ export interface PaginatedAtividades {
   executores: string[];
 }
 
+export type PeriodRefType = "ambos" | "final" | "inicial";
+
 export interface PaginatedActivitiesQuery {
   page?: number;
   limit?: number;
@@ -231,6 +233,7 @@ export interface PaginatedActivitiesQuery {
   ano_inicial?: string;
   mes_final?: string;
   ano_final?: string;
+  periodo_ref?: PeriodRefType;
   executor?: string;
   coordenadoria?: string;
   responsavel?: string;

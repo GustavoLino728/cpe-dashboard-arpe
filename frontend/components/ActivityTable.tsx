@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArpeCycle, Atividade, formatDateShort } from "@/lib/api";
+import { ArpeCycle, Atividade, formatDateShort, statusMap } from "@/lib/api";
 import { StatusBadge } from "./StatusBadge";
 import { EmptyCell, EmptyFieldToast } from "./atividades/EmptyValueNotice";
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
@@ -353,6 +353,10 @@ function resolveActivitySortValue(
       if (candidate) return candidate;
     }
     return activity.sei_2 ?? null;
+  }
+
+  if (field === "status") {
+    return statusMap[activity.status]?.label ?? activity.status;
   }
 
   const direct = activity[field as keyof Atividade];

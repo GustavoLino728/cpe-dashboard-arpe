@@ -166,6 +166,7 @@ function buildActivitiesFilterParams(
     ano_inicial = "",
     mes_final = "",
     ano_final = "",
+    periodo_ref,
     executor = "",
     coordenadoria = "",
     responsavel = "",
@@ -198,6 +199,9 @@ function buildActivitiesFilterParams(
     (mes_final.includes("-") || mes_final.includes("/"))
   ) {
     params.append("mes_final", mes_final);
+  }
+  if (periodo_ref && periodo_ref !== "ambos") {
+    params.append("periodo_ref", periodo_ref);
   }
   if (executor && executor !== "todos" && executor !== "todas") {
     params.append("executor", executor);
