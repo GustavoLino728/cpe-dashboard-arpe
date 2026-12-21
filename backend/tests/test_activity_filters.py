@@ -185,10 +185,11 @@ class TestActivityFiltersDomain(unittest.TestCase):
             )
         )
 
-        # Apenas period_start informado ('ambos'): start >= period_start OU deadline >= period_start
+        # Apenas period_start informado ('ambos'): start >= period_start (independente do fim)
         self.assertTrue(matches_period_scope(date(2026, 12, 1), None, dec_start, None))
-        self.assertTrue(matches_period_scope(date(2026, 4, 2), date(2027, 3, 31), date(2027, 1, 1), None))
-        self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), dec_start, None))
+        self.assertTrue(matches_period_scope(date(2035, 1, 1), date(2061, 4, 2), date(2035, 1, 1), None))
+        self.assertFalse(matches_period_scope(date(2026, 4, 2), date(2061, 4, 2), date(2035, 1, 1), None))
+        self.assertFalse(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), dec_start, None))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), date(2026, 11, 30), dec_start, None))
 
         # Apenas period_end informado ('ambos'): exige effective_deadline <= period_end

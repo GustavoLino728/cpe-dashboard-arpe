@@ -224,7 +224,7 @@ def matches_period_scope(
     RN04 — Regra de filtro por período alinhada à gestão contratual:
     - 'ambos' (padrão):
       * Com Início e Fim: Prazo Inicial dentro de [Início..Fim] OU Prazo Final dentro de [Início..Fim];
-      * Apenas Início: Prazo Inicial >= Início OU Prazo Final >= Início;
+      * Apenas Início: Prazo Inicial >= Início (independente do Prazo Final);
       * Apenas Fim: Prazo Final <= Fim (independente do Prazo Inicial).
     - 'final': exige Prazo Final dentro de [Início..Fim] (respeitando limites abertos).
     - 'inicial': exige Prazo Inicial dentro de [Início..Fim] (respeitando limites abertos).
@@ -252,9 +252,7 @@ def matches_period_scope(
     if period_start is not None and period_end is not None:
         return _in_range(start_date) or _in_range(effective_deadline)
     if period_start is not None:
-        return (start_date is not None and start_date >= period_start) or (
-            effective_deadline is not None and effective_deadline >= period_start
-        )
+        return start_date is not None and start_date >= period_start
     return effective_deadline is not None and effective_deadline <= period_end
 
 
