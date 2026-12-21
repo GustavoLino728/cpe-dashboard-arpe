@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import Text, and_, case, cast, exists, func, literal, not_, or_, select
@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.activities.models import Activity
 from app.domain.contract_links.models import ContractLink
+from app.domain.notifications.deadline_policy import RECIFE_TZ
 from app.domain.projects.activity_filters import (
     clean_executor_label,
     escape_like_term,
     fold_accents,
+    normalize_period_ref,
     normalize_status_filter_key,
     resolve_period_bounds,
 )
@@ -38,6 +40,7 @@ class ActivityQueryParams:
     ano_inicial: int | None = None
     mes_final: str | None = None
     ano_final: int | None = None
+    periodo_ref: str | None = None
     executor: str | None = None
     coordenadoria: str | None = None
     responsavel: str | None = None
@@ -157,34 +160,63 @@ def build_full_row_search_clause(search: str):
     return or_(*[_fold_sql_column(col).like(pattern, escape="\\") for col in searchable_columns])
 
 
+def _column_in_period_clause(
+    column,
+    period_start: date | None,
+    period_end: date | None,
+):
+    conditions = [column.is_not(None)]
+    if period_start is not None:
+        conditions.append(column >= period_start)
+    if period_end is not None:
+        conditions.append(column <= period_end)
+    return and_(*conditions)
+
+
 def build_period_filter_clause(
     period_start: date | None,
     period_end: date | None,
     effective_deadline,
+    period_ref: str | None = "ambos",
 ):
     """
-    Traduz RN04 (estrito nas duas pontas) para predicado SQLAlchemy:
-    - Início informado: Activity.start_date >= period_start;
-    - Fim informado: effective_deadline <= period_end.
+    Traduz RN04 para predicado SQLAlchemy:
+    - 'ambos' (padrão):
+      * Início e Fim informados: start_date em [Início..Fim] OU effective_deadline em [Início..Fim];
+      * Apenas Início informado: start_date >= Início OU effective_deadline >= Início;
+      * Apenas Fim informado: effective_deadline <= Fim.
+    - 'final': effective_deadline em [Início..Fim].
+    - 'inicial': start_date em [Início..Fim].
     """
+    ref = normalize_period_ref(period_ref)
     if period_start is None and period_end is None:
         return None
 
-    conditions = []
+    if ref == "inicial":
+        return _column_in_period_clause(Activity.start_date, period_start, period_end)
+
+    if ref == "final":
+        return _column_in_period_clause(effective_deadline, period_start, period_end)
+
+    # ref == "ambos"
+    if period_start is not None and period_end is not None:
+        return or_(
+            _column_in_period_clause(Activity.start_date, period_start, period_end),
+            _column_in_period_clause(effective_deadline, period_start, period_end),
+        )
     if period_start is not None:
-        conditions.append(Activity.start_date.is_not(None))
-        conditions.append(Activity.start_date >= period_start)
-    if period_end is not None:
-        conditions.append(effective_deadline.is_not(None))
-        conditions.append(effective_deadline <= period_end)
-    return and_(*conditions)
+        return or_(
+            and_(Activity.start_date.is_not(None), Activity.start_date >= period_start),
+            and_(effective_deadline.is_not(None), effective_deadline >= period_start),
+        )
+    return and_(effective_deadline.is_not(None), effective_deadline <= period_end)
 
 
 def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tuple]:
     """
     Monta todas as clausulas WHERE combinadas em AND e retorna tambem as expressoes de status.
     """
-    today = params.reference_date or date.today()
+    today = params.reference_date or datetime.now(RECIFE_TZ).date()
     effective_deadline, is_done, is_late, is_in_progress, is_to_start = build_status_predicates(
         today
     )
@@ -239,7 +271,12 @@ def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tup
         ano_inicial=params.ano_inicial,
         ano_final=params.ano_final,
     )
-    period_clause = build_period_filter_clause(period_start, period_end, effective_deadline)
+    period_clause = build_period_filter_clause(
+        period_start,
+        period_end,
+        effective_deadline,
+        period_ref=params.periodo_ref,
+    )
     if period_clause is not None:
         clauses.append(period_clause)
 
@@ -359,29 +396,46 @@ async def query_activities_for_export(
 
 async def _load_filter_metadata(
     db: AsyncSession,
+    project: str | None = None,
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     proj_result = await db.execute(select(Project.name).order_by(Project.name.asc()))
     projetos = [p for p in proj_result.scalars().all() if p]
 
-    mrae_result = await db.execute(
+    has_project_scope = bool(
+        project and project.strip().lower() not in ("todos", "todas")
+    )
+    project_clause = (
+        func.trim(_fold_sql_column(Project.name)) == fold_accents(project.strip())
+        if has_project_scope and project
+        else None
+    )
+
+    mrae_stmt = (
         select(func.trim(Activity.mrae))
         .where(Activity.mrae.is_not(None), func.trim(Activity.mrae) != "")
         .distinct()
         .order_by(func.trim(Activity.mrae).asc())
     )
-    mraes = [m for m in mrae_result.scalars().all() if m]
-
-    inst_result = await db.execute(
+    inst_stmt = (
         select(func.trim(Activity.instrument))
         .where(Activity.instrument.is_not(None), func.trim(Activity.instrument) != "")
         .distinct()
         .order_by(func.trim(Activity.instrument).asc())
     )
+    dept_stmt = select(Activity.department).where(Activity.department.is_not(None))
+
+    if project_clause is not None:
+        mrae_stmt = mrae_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
+        inst_stmt = inst_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
+        dept_stmt = dept_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
+
+    mrae_result = await db.execute(mrae_stmt)
+    mraes = [m for m in mrae_result.scalars().all() if m]
+
+    inst_result = await db.execute(inst_stmt)
     instrumentos = [i for i in inst_result.scalars().all() if i]
 
-    dept_result = await db.execute(
-        select(Activity.department).where(Activity.department.is_not(None))
-    )
+    dept_result = await db.execute(dept_stmt)
     executores_set: set[str] = set()
     for depts in dept_result.scalars().all():
         if not depts:
@@ -503,7 +557,9 @@ async def query_paginated_activities(
     """
     items_stmt, kpis_stmt = build_activities_select_and_kpis_queries(params)
 
-    projetos, mraes, instrumentos, executores = await _load_filter_metadata(db)
+    projetos, mraes, instrumentos, executores = await _load_filter_metadata(
+        db, project=params.project
+    )
 
     kpi_row = (await db.execute(kpis_stmt)).one()
     kpis = ActivityKpisOut(

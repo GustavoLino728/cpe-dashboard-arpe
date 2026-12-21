@@ -5,6 +5,7 @@ from datetime import date
 
 MIN_FILTER_YEAR = 2024
 MAX_FILTER_YEAR = 2100
+VALID_PERIOD_REFS = ("ambos", "final", "inicial")
 
 _ISO_MONTH_RE = re.compile(r"^(\d{4})-(\d{1,2})$")
 _BR_MONTH_RE = re.compile(r"^(\d{1,2})/(\d{4})$")
@@ -185,30 +186,76 @@ def classify_effective_status(
     return "A Iniciar"
 
 
+def normalize_period_ref(period_ref: str | None) -> str:
+    """
+    Normaliza a referência temporal do filtro de período:
+    - 'ambos' (padrão): atividade cujo Prazo Inicial OU Prazo Final caia no período;
+    - 'final': somente atividades cujo Prazo Final (vencimento) caia no período;
+    - 'inicial': somente atividades cujo Prazo Inicial caia no período.
+    """
+    if not period_ref or not period_ref.strip():
+        return "ambos"
+    cleaned = fold_accents(period_ref.strip())
+    aliases = {
+        "ambos": "ambos",
+        "inicio_ou_fim": "ambos",
+        "final": "final",
+        "prazo_final": "final",
+        "vencimento": "final",
+        "inicial": "inicial",
+        "prazo_inicial": "inicial",
+    }
+    normalized = aliases.get(cleaned)
+    if normalized is None:
+        raise ValueError(
+            f"Referência de período inválida: '{period_ref}'. Use 'ambos', 'final' ou 'inicial'."
+        )
+    return normalized
+
+
 def matches_period_scope(
     start_date: date | None,
     effective_deadline: date | None,
     period_start: date | None,
     period_end: date | None,
+    period_ref: str | None = "ambos",
 ) -> bool:
     """
-    RN04 — Filtro estrito nas duas pontas do período:
-    - Quando period_start é informado: exige Prazo Inicial (start_date) >= period_start;
-    - Quando period_end é informado: exige Prazo Final (effective_deadline) <= period_end;
-    - Quando ambos são informados: exige ambas as condições simultaneamente (AND).
+    RN04 — Regra de filtro por período alinhada à gestão contratual:
+    - 'ambos' (padrão):
+      * Com Início e Fim: Prazo Inicial dentro de [Início..Fim] OU Prazo Final dentro de [Início..Fim];
+      * Apenas Início: Prazo Inicial >= Início OU Prazo Final >= Início;
+      * Apenas Fim: Prazo Final <= Fim.
+    - 'final': exige Prazo Final dentro de [Início..Fim] (respeitando limites abertos).
+    - 'inicial': exige Prazo Inicial dentro de [Início..Fim] (respeitando limites abertos).
     """
+    ref = normalize_period_ref(period_ref)
     if period_start is None and period_end is None:
         return True
 
+    def _in_range(candidate: date | None) -> bool:
+        if candidate is None:
+            return False
+        if period_start is not None and candidate < period_start:
+            return False
+        if period_end is not None and candidate > period_end:
+            return False
+        return True
+
+    if ref == "inicial":
+        return _in_range(start_date)
+
+    if ref == "final":
+        return _in_range(effective_deadline)
+
+    # ref == "ambos"
+    if period_start is not None and period_end is not None:
+        return _in_range(start_date) or _in_range(effective_deadline)
     if period_start is not None:
-        if start_date is None or start_date < period_start:
-            return False
-
-    if period_end is not None:
-        if effective_deadline is None or effective_deadline > period_end:
-            return False
-
-    return True
+        return (start_date is not None and start_date >= period_start) or (
+            effective_deadline is not None and effective_deadline >= period_start
+        )
+    return effective_deadline is not None and effective_deadline <= period_end
 
 
 def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:
