@@ -1,27 +1,30 @@
 "use client";
 
 import React from "react";
-import { ActivityKpis } from "@/lib/api";
+import { ActivityKpis, getStatusVisual } from "@/lib/api";
 import {
   CheckCircle2,
   ClipboardList,
   Clock,
   PauseCircle,
+  Tag,
   TriangleAlert,
 } from "lucide-react";
 
 interface ActivitySummaryStripProps {
   kpis: ActivityKpis;
   loading: boolean;
-  activeStatus: string;
-  onSelectStatus: (statusKey: string) => void;
+  activeStatuses: string[];
+  onToggleStatus: (statusKey: string) => void;
+  onClearStatuses: () => void;
 }
 
 export function ActivitySummaryStrip({
   kpis,
   loading,
-  activeStatus,
-  onSelectStatus,
+  activeStatuses,
+  onToggleStatus,
+  onClearStatuses,
 }: ActivitySummaryStripProps) {
   const items = [
     {
@@ -61,26 +64,45 @@ export function ActivitySummaryStrip({
     },
   ];
 
+  const customItems = Object.entries(kpis.outros_status ?? {}).map(
+    ([label, count]) => ({
+      key: label,
+      label: `QTD ${label}`,
+      value: count,
+      accent: getStatusVisual("custom", label).corHex,
+      icon: <Tag className="w-4 h-4" />,
+    })
+  );
+
+  const allItems = [...items, ...customItems];
+
   return (
     <section
       aria-label="Resumo quantitativo do recorte filtrado"
-      className="grid grid-cols-5 gap-3 max-xl:grid-cols-3 max-sm:grid-cols-2"
+      className={
+        customItems.length > 0
+          ? "grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3"
+          : "grid grid-cols-5 gap-3 max-xl:grid-cols-3 max-sm:grid-cols-2"
+      }
     >
-      {items.map((item) => {
+      {allItems.map((item) => {
         const isActive =
           item.key === "todos"
-            ? activeStatus === "todos"
-            : activeStatus === item.key;
+            ? activeStatuses.length === 0
+            : activeStatuses.some(
+                (st) => st.toLowerCase() === item.key.toLowerCase()
+              );
 
         return (
           <button
             key={item.key}
             type="button"
+            aria-pressed={isActive}
             onClick={() => {
               if (item.key === "todos") {
-                onSelectStatus("todos");
+                onClearStatuses();
               } else {
-                onSelectStatus(activeStatus === item.key ? "todos" : item.key);
+                onToggleStatus(item.key);
               }
             }}
             className={`text-left bg-panel rounded-custom px-3.5 py-3 flex items-center gap-3 border transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 ${

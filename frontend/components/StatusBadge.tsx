@@ -1,11 +1,12 @@
-import { StatusType, statusMap } from "@/lib/api";
+import { StatusType, getStatusVisual } from "@/lib/api";
 
 interface StatusBadgeProps {
   status: StatusType;
+  label?: string | null;
 }
 
-export function StatusBadge({ status }: StatusBadgeProps) {
-  const statusInfo = statusMap[status];
+export function StatusBadge({ status, label }: StatusBadgeProps) {
+  const statusInfo = getStatusVisual(status, label);
 
   return (
     <span

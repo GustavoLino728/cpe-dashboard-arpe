@@ -21,6 +21,18 @@ interface ChartItem {
   color: string;
 }
 
+interface BarSeriesItem {
+  label: string;
+  color: string;
+}
+
+const DEFAULT_BAR_SERIES: BarSeriesItem[] = [
+  { label: "Concluído", color: "#10B981" },
+  { label: "Em andamento", color: "#F59E0B" },
+  { label: "A Iniciar", color: "#6B7280" },
+  { label: "Atrasado", color: "#EF4444" },
+];
+
 interface DashboardChartsProps {
   mounted: boolean;
   loading: boolean;
@@ -28,13 +40,8 @@ interface DashboardChartsProps {
   donutCoordData: ChartItem[];
   donutStatusData: ChartItem[];
   donutRespData: ChartItem[];
-  barChartData: Array<{
-    name: string;
-    "Concluído": number;
-    "Em andamento": number;
-    "A Iniciar": number;
-    Atrasado: number;
-  }>;
+  barChartData: Array<Record<string, string | number>>;
+  barStatusSeries?: BarSeriesItem[];
   selectedCoord?: string;
   selectedProject?: string;
   includeCoordFilter?: boolean;
@@ -48,6 +55,7 @@ export function DashboardCharts({
   donutStatusData,
   donutRespData,
   barChartData,
+  barStatusSeries = DEFAULT_BAR_SERIES,
   selectedCoord = "todas",
   selectedProject = "todos",
   includeCoordFilter = false,
@@ -66,7 +74,7 @@ export function DashboardCharts({
   const linkedStatusData = donutStatusData.map((item) => ({
     ...item,
     href: buildActivitiesHref(
-      { status: ACTIVITY_STATUS_FILTER_BY_LABEL[item.name] },
+      { status: ACTIVITY_STATUS_FILTER_BY_LABEL[item.name] ?? item.name },
       activityFilterContext
     ),
   }));
@@ -149,28 +157,26 @@ export function DashboardCharts({
                   iconSize={8}
                   wrapperStyle={{ fontSize: 11, color: "var(--ink-soft)" }}
                 />
-                <Bar
-                  dataKey="Concluído"
-                  stackId="statusStack"
-                  fill="#10B981"
-                  radius={[0, 0, 4, 4]}
-                />
-                <Bar
-                  dataKey="Em andamento"
-                  stackId="statusStack"
-                  fill="#F59E0B"
-                />
-                <Bar
-                  dataKey="A Iniciar"
-                  stackId="statusStack"
-                  fill="#6B7280"
-                />
-                <Bar
-                  dataKey="Atrasado"
-                  stackId="statusStack"
-                  fill="#EF4444"
-                  radius={[4, 4, 0, 0]}
-                />
+                {barStatusSeries.map((series, idx) => {
+                  const isFirst = idx === 0;
+                  const isLast = idx === barStatusSeries.length - 1;
+                  const radius: [number, number, number, number] = isFirst
+                    ? isLast
+                      ? [4, 4, 4, 4]
+                      : [0, 0, 4, 4]
+                    : isLast
+                      ? [4, 4, 0, 0]
+                      : [0, 0, 0, 0];
+                  return (
+                    <Bar
+                      key={series.label}
+                      dataKey={series.label}
+                      stackId="statusStack"
+                      fill={series.color}
+                      radius={radius}
+                    />
+                  );
+                })}
               </BarChart>
             </ResponsiveContainer>
           ) : (

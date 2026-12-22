@@ -25,14 +25,97 @@ export const statusMap: Record<StatusType, StatusDetail> = {
       "text-slate-600 bg-slate-100 dark:bg-slate-800/40 dark:text-slate-400 border border-slate-200 dark:border-slate-700/40",
     corHex: "#6B7280",
   },
+  custom: {
+    label: "Outro",
+    corTailwind:
+      "text-indigo-700 bg-indigo-50 dark:bg-indigo-950/35 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50",
+    corHex: "#6366F1",
+  },
 };
 
+const CUSTOM_STATUS_PALETTE: Array<{ corTailwind: string; corHex: string }> = [
+  {
+    corTailwind:
+      "text-indigo-700 bg-indigo-50 dark:bg-indigo-950/35 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50",
+    corHex: "#6366F1",
+  },
+  {
+    corTailwind:
+      "text-violet-700 bg-violet-50 dark:bg-violet-950/35 dark:text-violet-300 border border-violet-200 dark:border-violet-800/50",
+    corHex: "#8B5CF6",
+  },
+  {
+    corTailwind:
+      "text-cyan-700 bg-cyan-50 dark:bg-cyan-950/35 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800/50",
+    corHex: "#06B6D4",
+  },
+  {
+    corTailwind:
+      "text-fuchsia-700 bg-fuchsia-50 dark:bg-fuchsia-950/35 dark:text-fuchsia-300 border border-fuchsia-200 dark:border-fuchsia-800/50",
+    corHex: "#D946EF",
+  },
+  {
+    corTailwind:
+      "text-sky-700 bg-sky-50 dark:bg-sky-950/35 dark:text-sky-300 border border-sky-200 dark:border-sky-800/50",
+    corHex: "#0284C7",
+  },
+  {
+    corTailwind:
+      "text-orange-700 bg-orange-50 dark:bg-orange-950/35 dark:text-orange-300 border border-orange-200 dark:border-orange-800/50",
+    corHex: "#EA580C",
+  },
+];
+
+function hashLabel(text: string): number {
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+}
+
+export function getStatusVisual(
+  status: StatusType,
+  label?: string | null
+): StatusDetail {
+  if (status !== "custom") {
+    const base = statusMap[status];
+    return label && label.trim() ? { ...base, label: label.trim() } : base;
+  }
+  const cleanLabel = (label ?? "").trim() || "Outro";
+  const paletteItem =
+    CUSTOM_STATUS_PALETTE[
+      hashLabel(cleanLabel.toLowerCase()) % CUSTOM_STATUS_PALETTE.length
+    ];
+  return {
+    label: cleanLabel,
+    corTailwind: paletteItem.corTailwind,
+    corHex: paletteItem.corHex,
+  };
+}
+
 export function mapApiStatus(apiStatus?: string | null): StatusType {
-  const s = (apiStatus ?? "").toLowerCase();
+  const cleaned = (apiStatus ?? "").trim();
+  if (!cleaned) return "pending";
+  const s = cleaned
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
   if (s.includes("conclu")) return "ok";
-  if (s.includes("andamento")) return "warn";
+  if (s.includes("atrasad")) return "late";
+  if (s.includes("andamento") || s.includes("em_andamento")) return "warn";
   if (s.includes("iniciar") || s.includes("iniciado")) return "pending";
-  return "pending";
+  return "custom";
+}
+
+export function resolveStatusLabel(apiStatus?: string | null): string {
+  const cleaned = (apiStatus ?? "").replace(/\s+/g, " ").trim();
+  const mapped = mapApiStatus(cleaned);
+  if (mapped === "ok") return statusMap.ok.label;
+  if (mapped === "warn") return statusMap.warn.label;
+  if (mapped === "late") return statusMap.late.label;
+  if (mapped === "pending") return statusMap.pending.label;
+  return cleaned || statusMap.pending.label;
 }
 
 export function deriveProgress(apiStatus?: string | null): number {
@@ -81,15 +164,10 @@ export function mapApiToAtividade(activity: ApiActivity): Atividade {
 
   const cleanedDept = executors[0] ?? "Sem Setor";
 
-  let computedStatus = mapApiStatus(activity.status);
-  if (computedStatus !== "ok" && prazoAtivo) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const deadline = parseLocalIsoDate(prazoAtivo);
-    if (deadline && deadline < today) {
-      computedStatus = "late";
-    }
-  }
+  // Status respeita integralmente o valor preenchido manualmente na planilha
+  // (sem conversão automática para "Atrasado" quando a data final passa)
+  const computedStatus = mapApiStatus(activity.status);
+  const statusLabel = resolveStatusLabel(activity.status);
 
   let normalizedCycles: ArpeCycle[] = [...(activity.arpe_ciclos ?? [])].sort(
     (a, b) => a.ciclo - b.ciclo
@@ -138,6 +216,7 @@ export function mapApiToAtividade(activity: ApiActivity): Atividade {
     progresso: deriveProgress(activity.status),
     prazo: formatDateShort(prazoAtivo),
     status: computedStatus,
+    status_label: statusLabel,
     projeto: activity.project_name,
     data_inicio: activity.start_date,
     initial_deadline_text: activity.initial_deadline_text ?? null,

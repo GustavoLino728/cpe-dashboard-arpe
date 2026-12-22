@@ -21,7 +21,8 @@ type SortField =
   | "data_fim"
   | "arpe_entry_date"
   | "arpe_final_date"
-  | "status";
+  | "status"
+  | "nature";
 type SortDirection = "asc" | "desc";
 
 export function ActivityTable({ activities }: ActivityTableProps) {
@@ -100,7 +101,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
   return (
     <>
       <div className="bg-panel border border-line/35 rounded-custom p-5 transition-all duration-200 overflow-x-auto w-full">
-        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[1460px]">
+        <table className="w-full border-collapse text-[12.5px] text-left text-ink min-w-[1620px]">
           <thead>
             <tr className="border-b border-line select-none">
               <th onClick={() => handleSort("projeto")} className={headerClass}>
@@ -126,6 +127,9 @@ export function ActivityTable({ activities }: ActivityTableProps) {
               </th>
               <th onClick={() => handleSort("status")} className={headerClass}>
                 Status {renderSortIcon("status")}
+              </th>
+              <th onClick={() => handleSort("nature")} className={headerClass}>
+                Natureza {renderSortIcon("nature")}
               </th>
               <th onClick={() => handleSort("sei_number")} className={headerClass}>
                 SEI {renderSortIcon("sei_number")}
@@ -206,7 +210,22 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                   )}
                 </td>
                 <td className="py-3 pr-3">
-                  <StatusBadge status={activity.status} />
+                  <StatusBadge
+                    status={activity.status}
+                    label={activity.status_label}
+                  />
+                </td>
+                <td className="py-3 pr-3 max-w-[180px] text-[12px] text-ink-soft leading-snug">
+                  {activity.nature ? (
+                    <span title={activity.nature} className="line-clamp-2">
+                      {activity.nature}
+                    </span>
+                  ) : (
+                    <EmptyCell
+                      fieldLabel="Natureza"
+                      onNotifyEmpty={notifyEmptyField}
+                    />
+                  )}
                 </td>
                 <td className="py-3 pr-3 font-mono-kpi text-[11.5px] max-w-[170px] break-words">
                   {activity.sei_number ? (
@@ -233,7 +252,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
             ))}
             {sortedActivities.length === 0 && (
               <tr>
-                <td colSpan={13} className="text-center text-ink-soft py-10 font-medium">
+                <td colSpan={14} className="text-center text-ink-soft py-10 font-medium">
                   Nenhuma atividade encontrada para os filtros aplicados.
                 </td>
               </tr>
@@ -356,7 +375,7 @@ function resolveActivitySortValue(
   }
 
   if (field === "status") {
-    return statusMap[activity.status]?.label ?? activity.status;
+    return activity.status_label || statusMap[activity.status]?.label || activity.status;
   }
 
   const direct = activity[field as keyof Atividade];
@@ -554,8 +573,16 @@ function ActivityDetailsModal({
           <DetailItem label="Natureza" value={activity.nature} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Responsável principal" value={activity.primary_responsible} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Executor (Áreas ARPE)" value={activity.responsavel} onNotifyEmpty={onNotifyEmpty} />
-          <DetailItem label="Status da ação (planilha)" value={activity.raw_status} onNotifyEmpty={onNotifyEmpty} />
-          <DetailItem label="Status calculado" value={<StatusBadge status={activity.status} />} onNotifyEmpty={onNotifyEmpty} />
+          <DetailItem
+            label="Status"
+            value={
+              <StatusBadge
+                status={activity.status}
+                label={activity.status_label}
+              />
+            }
+            onNotifyEmpty={onNotifyEmpty}
+          />
           <DetailItem label="Periodicidade" value={activity.periodicity} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Prazo contratual ARPE" value={activity.contractual_deadline_text} onNotifyEmpty={onNotifyEmpty} />
           <DetailItem label="Etapa prévia" value={activity.prior_step} onNotifyEmpty={onNotifyEmpty} />

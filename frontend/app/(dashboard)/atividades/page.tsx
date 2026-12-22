@@ -74,36 +74,104 @@ function formatPeriodChipLabel(prefix: string, ano: string, mes: string): string
   return `${prefix}: ${ano}`;
 }
 
+function normalizeMultiParam(
+  rawValues: string[],
+  splitCommas = false
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawValues) {
+    const parts = splitCommas ? raw.split(",") : [raw];
+    for (const part of parts) {
+      const cleaned = part.trim();
+      if (!cleaned) continue;
+      const lower = cleaned.toLowerCase();
+      if (lower === "todos" || lower === "todas") continue;
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        result.push(cleaned);
+      }
+    }
+  }
+  return result;
+}
+
+interface UrlFilterOverrides {
+  mrae?: string;
+  instrumento?: string[];
+  ano_inicial?: string;
+  mes_inicial?: string;
+  ano_final?: string;
+  mes_final?: string;
+  executor?: string[];
+  project?: string;
+  status?: string[];
+  natureza?: string[];
+  prazo?: string;
+  responsavel?: string;
+  search?: string;
+}
+
 export default function AtividadesPage() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const rawSearchParamsKey = searchParams.toString();
+  const [pendingNav, setPendingNav] = useState<{
+    from: string;
+    qs: string;
+  } | null>(null);
+  const searchParamsKey =
+    pendingNav && pendingNav.from === rawSearchParamsKey
+      ? pendingNav.qs
+      : rawSearchParamsKey;
 
   // Fonte única de verdade via URL (compartilhável e reativa a cliques vindos da Visão geral)
-  const selectedMrae = searchParams.get("mrae") || "todos";
-  const selectedInstrumento = searchParams.get("instrumento") || "todos";
-  const parsedStart = parseLegacyPeriodParam(
-    searchParams.get("mes_inicial"),
-    searchParams.get("ano_inicial")
-  );
-  const parsedEnd = parseLegacyPeriodParam(
-    searchParams.get("mes_final"),
-    searchParams.get("ano_final")
-  );
-  const urlAnoInicial = parsedStart.ano;
-  const selectedMesInicial = parsedStart.mes;
-  const urlAnoFinal = parsedEnd.ano;
-  const selectedMesFinal = parsedEnd.mes;
+  const parsedUrlFilters = useMemo(() => {
+    const params = new URLSearchParams(searchParamsKey);
+    const parsedStart = parseLegacyPeriodParam(
+      params.get("mes_inicial"),
+      params.get("ano_inicial")
+    );
+    const parsedEnd = parseLegacyPeriodParam(
+      params.get("mes_final"),
+      params.get("ano_final")
+    );
+    return {
+      mrae: params.get("mrae") || "todos",
+      instrumentos: normalizeMultiParam(params.getAll("instrumento")),
+      anoInicial: parsedStart.ano,
+      mesInicial: parsedStart.mes,
+      anoFinal: parsedEnd.ano,
+      mesFinal: parsedEnd.mes,
+      executores: normalizeMultiParam([
+        ...params.getAll("executor"),
+        ...params.getAll("coordenadoria"),
+      ]),
+      project: params.get("project") || "todos",
+      statuses: normalizeMultiParam(params.getAll("status"), true),
+      naturezas: normalizeMultiParam(params.getAll("natureza")),
+      prazo: params.get("prazo") || "todos",
+      responsavel: params.get("responsavel") || "",
+      activityId: params.get("activity_id") || "",
+      search: params.get("search") || params.get("activity_search") || "",
+    };
+  }, [searchParamsKey]);
 
-  const selectedExecutor =
-    searchParams.get("executor") || searchParams.get("coordenadoria") || "todos";
-  const selectedProject = searchParams.get("project") || "todos";
-  const selectedStatus = searchParams.get("status") || "todos";
-  const selectedPrazo = searchParams.get("prazo") || "todos";
-  const selectedResponsavel = searchParams.get("responsavel") || "";
-  const activityIdParam = searchParams.get("activity_id") || "";
-  const urlSearch =
-    searchParams.get("search") || searchParams.get("activity_search") || "";
+  const selectedMrae = parsedUrlFilters.mrae;
+  const selectedInstrumentos = parsedUrlFilters.instrumentos;
+  const urlAnoInicial = parsedUrlFilters.anoInicial;
+  const selectedMesInicial = parsedUrlFilters.mesInicial;
+  const urlAnoFinal = parsedUrlFilters.anoFinal;
+  const selectedMesFinal = parsedUrlFilters.mesFinal;
+  const selectedExecutores = parsedUrlFilters.executores;
+  const selectedProject = parsedUrlFilters.project;
+  const selectedStatuses = parsedUrlFilters.statuses;
+  const selectedNaturezas = parsedUrlFilters.naturezas;
+  const selectedPrazo = parsedUrlFilters.prazo;
+  const selectedResponsavel = parsedUrlFilters.responsavel;
+  const activityIdParam = parsedUrlFilters.activityId;
+  const urlSearch = parsedUrlFilters.search;
 
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
   const searchInput = searchDraft ?? urlSearch;
@@ -130,6 +198,8 @@ export default function AtividadesPage() {
   const [mraes, setMraes] = useState<string[]>([]);
   const [instrumentos, setInstrumentos] = useState<string[]>([]);
   const [executores, setExecutores] = useState<string[]>([]);
+  const [statuses, setStatuses] = useState<string[]>([]);
+  const [naturezas, setNaturezas] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -153,59 +223,78 @@ export default function AtividadesPage() {
   }, [searchInput]);
 
   const updateUrlFilters = useCallback(
-    (overrides: Partial<Record<string, string>>) => {
+    (overrides: UrlFilterOverrides) => {
       const next = new URLSearchParams();
-      const merged = {
-        mrae: overrides.mrae ?? selectedMrae,
-        instrumento: overrides.instrumento ?? selectedInstrumento,
-        ano_inicial: overrides.ano_inicial ?? urlAnoInicial,
-        mes_inicial: overrides.mes_inicial ?? selectedMesInicial,
-        ano_final: overrides.ano_final ?? urlAnoFinal,
-        mes_final: overrides.mes_final ?? selectedMesFinal,
-        executor: overrides.executor ?? selectedExecutor,
-        project: overrides.project ?? selectedProject,
-        status: overrides.status ?? selectedStatus,
-        prazo: overrides.prazo ?? selectedPrazo,
-        responsavel: overrides.responsavel ?? selectedResponsavel,
-        search: overrides.search ?? searchInput,
-      };
+      const mergedMrae = overrides.mrae ?? selectedMrae;
+      const mergedInstrumentos = normalizeMultiParam(
+        overrides.instrumento ?? selectedInstrumentos
+      );
+      const mergedAnoInicial = overrides.ano_inicial ?? urlAnoInicial;
+      const mergedMesInicial = overrides.mes_inicial ?? selectedMesInicial;
+      const mergedAnoFinal = overrides.ano_final ?? urlAnoFinal;
+      const mergedMesFinal = overrides.mes_final ?? selectedMesFinal;
+      const mergedExecutores = normalizeMultiParam(
+        overrides.executor ?? selectedExecutores
+      );
+      const mergedProject = overrides.project ?? selectedProject;
+      const mergedStatuses = normalizeMultiParam(
+        overrides.status ?? selectedStatuses,
+        true
+      );
+      const mergedNaturezas = normalizeMultiParam(
+        overrides.natureza ?? selectedNaturezas
+      );
+      const mergedPrazo = overrides.prazo ?? selectedPrazo;
+      const mergedResponsavel = overrides.responsavel ?? selectedResponsavel;
+      const mergedSearch = overrides.search ?? searchInput;
 
-      if (merged.mrae && merged.mrae !== "todos") next.set("mrae", merged.mrae);
-      if (merged.instrumento && merged.instrumento !== "todos")
-        next.set("instrumento", merged.instrumento);
-      if (merged.ano_inicial && isValidFilterYear(merged.ano_inicial)) {
-        next.set("ano_inicial", merged.ano_inicial);
-        if (merged.mes_inicial) next.set("mes_inicial", merged.mes_inicial);
+      if (mergedMrae && mergedMrae !== "todos") next.set("mrae", mergedMrae);
+      for (const inst of mergedInstrumentos) {
+        next.append("instrumento", inst);
       }
-      if (merged.ano_final && isValidFilterYear(merged.ano_final)) {
-        next.set("ano_final", merged.ano_final);
-        if (merged.mes_final) next.set("mes_final", merged.mes_final);
+      if (mergedAnoInicial && isValidFilterYear(mergedAnoInicial)) {
+        next.set("ano_inicial", mergedAnoInicial);
+        if (mergedMesInicial) next.set("mes_inicial", mergedMesInicial);
       }
-      if (merged.executor && merged.executor !== "todos" && merged.executor !== "todas")
-        next.set("executor", merged.executor);
-      if (merged.project && merged.project !== "todos")
-        next.set("project", merged.project);
-      if (merged.status && merged.status !== "todos") next.set("status", merged.status);
-      if (merged.prazo && merged.prazo !== "todos") next.set("prazo", merged.prazo);
-      if (merged.responsavel) next.set("responsavel", merged.responsavel);
-      if (merged.search.trim()) next.set("search", merged.search.trim());
+      if (mergedAnoFinal && isValidFilterYear(mergedAnoFinal)) {
+        next.set("ano_final", mergedAnoFinal);
+        if (mergedMesFinal) next.set("mes_final", mergedMesFinal);
+      }
+      for (const exec of mergedExecutores) {
+        next.append("executor", exec);
+      }
+      if (mergedProject && mergedProject !== "todos") {
+        next.set("project", mergedProject);
+      }
+      for (const st of mergedStatuses) {
+        next.append("status", st);
+      }
+      for (const nat of mergedNaturezas) {
+        next.append("natureza", nat);
+      }
+      if (mergedPrazo && mergedPrazo !== "todos") next.set("prazo", mergedPrazo);
+      if (mergedResponsavel) next.set("responsavel", mergedResponsavel);
+      if (mergedSearch.trim()) next.set("search", mergedSearch.trim());
 
       setPage(1);
       const qs = next.toString();
+      setPendingNav({ from: rawSearchParamsKey, qs });
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
     [
       pathname,
+      rawSearchParamsKey,
       router,
       selectedMrae,
-      selectedInstrumento,
+      selectedInstrumentos,
       urlAnoInicial,
       selectedMesInicial,
       urlAnoFinal,
       selectedMesFinal,
-      selectedExecutor,
+      selectedExecutores,
       selectedProject,
-      selectedStatus,
+      selectedStatuses,
+      selectedNaturezas,
       selectedPrazo,
       selectedResponsavel,
       searchInput,
@@ -230,14 +319,15 @@ export default function AtividadesPage() {
         activityId: activityIdParam,
         search: activityIdParam ? "" : debouncedSearch,
         mrae: selectedMrae,
-        instrumento: selectedInstrumento,
+        instrumento: selectedInstrumentos,
         ano_inicial: urlAnoInicial,
         mes_inicial: urlAnoInicial ? selectedMesInicial : "",
         ano_final: urlAnoFinal,
         mes_final: urlAnoFinal ? selectedMesFinal : "",
-        executor: selectedExecutor,
+        executor: selectedExecutores,
         project: selectedProject,
-        status: selectedStatus,
+        status: selectedStatuses,
+        natureza: selectedNaturezas,
         prazo: selectedPrazo,
         responsavel: selectedResponsavel,
       });
@@ -263,6 +353,8 @@ export default function AtividadesPage() {
         setMraes(data.mraes);
         setInstrumentos(data.instrumentos);
         setExecutores(data.executores);
+        setStatuses(data.statuses);
+        setNaturezas(data.naturezas);
       })
       .catch((err) => {
         if (requestId !== latestRequestId.current) return;
@@ -279,15 +371,16 @@ export default function AtividadesPage() {
     page,
     debouncedSearch,
     selectedMrae,
-    selectedInstrumento,
+    selectedInstrumentos,
     urlAnoInicial,
     selectedMesInicial,
     urlAnoFinal,
     selectedMesFinal,
     periodInverted,
-    selectedExecutor,
+    selectedExecutores,
     selectedProject,
-    selectedStatus,
+    selectedStatuses,
+    selectedNaturezas,
     selectedPrazo,
     selectedResponsavel,
     activityIdParam,
@@ -373,14 +466,26 @@ export default function AtividadesPage() {
     (nextProject: string) => {
       // Ao alternar de aba (Concessão <-> Água), limpa Instrumento para evitar conflito de contrato entre abas
       const shouldResetInstrumento =
-        selectedInstrumento !== "todos" &&
+        selectedInstrumentos.length > 0 &&
         nextProject.toLowerCase() !== selectedProject.toLowerCase();
       updateUrlFilters({
         project: nextProject,
-        ...(shouldResetInstrumento ? { instrumento: "todos" } : {}),
+        ...(shouldResetInstrumento ? { instrumento: [] } : {}),
       });
     },
-    [selectedInstrumento, selectedProject, updateUrlFilters]
+    [selectedInstrumentos.length, selectedProject, updateUrlFilters]
+  );
+
+  const handleToggleStatus = useCallback(
+    (statusKey: string) => {
+      const lower = statusKey.toLowerCase();
+      const exists = selectedStatuses.some((s) => s.toLowerCase() === lower);
+      const nextStatuses = exists
+        ? selectedStatuses.filter((s) => s.toLowerCase() !== lower)
+        : [...selectedStatuses, statusKey];
+      updateUrlFilters({ status: nextStatuses });
+    },
+    [selectedStatuses, updateUrlFilters]
   );
 
   const handleClearPeriod = useCallback(() => {
@@ -403,9 +508,10 @@ export default function AtividadesPage() {
     setMesInicialDraft(null);
     setAnoFinalDraft(null);
     setMesFinalDraft(null);
+    setPendingNav({ from: rawSearchParamsKey, qs: "" });
     setPage(1);
     router.replace(pathname, { scroll: false });
-  }, [pathname, router]);
+  }, [pathname, rawSearchParamsKey, router]);
 
   const handleSearchChange = useCallback(
     (val: string) => {
@@ -425,6 +531,13 @@ export default function AtividadesPage() {
 
   const activeChips = useMemo<ActiveFilterChipItem[]>(() => {
     const chips: ActiveFilterChipItem[] = [];
+    if (selectedProject !== "todos") {
+      chips.push({
+        key: "project",
+        label: `Aba/Projeto: ${selectedProject}`,
+        onRemove: () => handleProjectChange("todos"),
+      });
+    }
     if (selectedMrae !== "todos") {
       chips.push({
         key: "mrae",
@@ -432,11 +545,16 @@ export default function AtividadesPage() {
         onRemove: () => updateUrlFilters({ mrae: "todos" }),
       });
     }
-    if (selectedInstrumento !== "todos") {
+    for (const inst of selectedInstrumentos) {
       chips.push({
-        key: "instrumento",
-        label: `Instrumento: ${selectedInstrumento}`,
-        onRemove: () => updateUrlFilters({ instrumento: "todos" }),
+        key: `instrumento:${inst}`,
+        label: `Instrumento: ${inst}`,
+        onRemove: () =>
+          updateUrlFilters({
+            instrumento: selectedInstrumentos.filter(
+              (item) => item.toLowerCase() !== inst.toLowerCase()
+            ),
+          }),
       });
     }
     if (urlAnoInicial) {
@@ -453,18 +571,40 @@ export default function AtividadesPage() {
         onRemove: handleClearAnoFinal,
       });
     }
-    if (selectedExecutor !== "todos" && selectedExecutor !== "todas") {
+    for (const exec of selectedExecutores) {
       chips.push({
-        key: "executor",
-        label: `Executor: ${selectedExecutor}`,
-        onRemove: () => updateUrlFilters({ executor: "todos" }),
+        key: `executor:${exec}`,
+        label: `Executor: ${exec}`,
+        onRemove: () =>
+          updateUrlFilters({
+            executor: selectedExecutores.filter(
+              (item) => item.toLowerCase() !== exec.toLowerCase()
+            ),
+          }),
       });
     }
-    if (selectedStatus !== "todos") {
+    for (const st of selectedStatuses) {
       chips.push({
-        key: "status",
-        label: `Status: ${STATUS_LABELS[selectedStatus] ?? selectedStatus}`,
-        onRemove: () => updateUrlFilters({ status: "todos" }),
+        key: `status:${st}`,
+        label: `Status: ${STATUS_LABELS[st] ?? st}`,
+        onRemove: () =>
+          updateUrlFilters({
+            status: selectedStatuses.filter(
+              (item) => item.toLowerCase() !== st.toLowerCase()
+            ),
+          }),
+      });
+    }
+    for (const nat of selectedNaturezas) {
+      chips.push({
+        key: `natureza:${nat}`,
+        label: `Natureza: ${nat}`,
+        onRemove: () =>
+          updateUrlFilters({
+            natureza: selectedNaturezas.filter(
+              (item) => item.toLowerCase() !== nat.toLowerCase()
+            ),
+          }),
       });
     }
     if (selectedPrazo !== "todos") {
@@ -472,13 +612,6 @@ export default function AtividadesPage() {
         key: "prazo",
         label: `Prazo: próximos ${selectedPrazo} dias`,
         onRemove: () => updateUrlFilters({ prazo: "todos" }),
-      });
-    }
-    if (selectedProject !== "todos") {
-      chips.push({
-        key: "project",
-        label: `Aba/Projeto: ${selectedProject}`,
-        onRemove: () => updateUrlFilters({ project: "todos" }),
       });
     }
     if (selectedResponsavel) {
@@ -501,18 +634,20 @@ export default function AtividadesPage() {
     }
     return chips;
   }, [
+    selectedProject,
     selectedMrae,
-    selectedInstrumento,
+    selectedInstrumentos,
     urlAnoInicial,
     selectedMesInicial,
     urlAnoFinal,
     selectedMesFinal,
-    selectedExecutor,
-    selectedStatus,
+    selectedExecutores,
+    selectedStatuses,
+    selectedNaturezas,
     selectedPrazo,
-    selectedProject,
     selectedResponsavel,
     searchInput,
+    handleProjectChange,
     handleClearAnoInicial,
     handleClearAnoFinal,
     updateUrlFilters,
@@ -541,14 +676,15 @@ export default function AtividadesPage() {
         activityId: activityIdParam,
         search: activityIdParam ? "" : searchInput.trim(),
         mrae: selectedMrae,
-        instrumento: selectedInstrumento,
+        instrumento: selectedInstrumentos,
         ano_inicial: urlAnoInicial,
         mes_inicial: urlAnoInicial ? selectedMesInicial : "",
         ano_final: urlAnoFinal,
         mes_final: urlAnoFinal ? selectedMesFinal : "",
-        executor: selectedExecutor,
+        executor: selectedExecutores,
         project: selectedProject,
-        status: selectedStatus,
+        status: selectedStatuses,
+        natureza: selectedNaturezas,
         prazo: selectedPrazo,
         responsavel: selectedResponsavel,
       });
@@ -566,15 +702,16 @@ export default function AtividadesPage() {
     exporting,
     periodInverted,
     searchInput,
-    selectedExecutor,
-    selectedInstrumento,
+    selectedExecutores,
+    selectedInstrumentos,
     selectedMesFinal,
     selectedMesInicial,
     selectedMrae,
     selectedPrazo,
     selectedProject,
     selectedResponsavel,
-    selectedStatus,
+    selectedStatuses,
+    selectedNaturezas,
     urlAnoFinal,
     urlAnoInicial,
   ]);
@@ -595,13 +732,14 @@ export default function AtividadesPage() {
         filters={{
           search: searchInput,
           mrae: selectedMrae,
-          instrumento: selectedInstrumento,
+          instrumento: selectedInstrumentos,
           anoInicial: anoInicialInput,
           mesInicial: mesInicialInput,
           anoFinal: anoFinalInput,
           mesFinal: mesFinalInput,
-          executor: selectedExecutor,
-          status: selectedStatus,
+          executor: selectedExecutores,
+          status: selectedStatuses,
+          natureza: selectedNaturezas,
           prazo: selectedPrazo,
           project: selectedProject,
           responsavel: selectedResponsavel,
@@ -610,6 +748,8 @@ export default function AtividadesPage() {
         mraes={mraes}
         instrumentos={instrumentos}
         executores={executores}
+        statuses={statuses}
+        naturezas={naturezas}
         hasActiveFilters={hasActiveFilters}
         periodInvertedError={periodInverted}
         onSearchChange={handleSearchChange}
@@ -625,6 +765,7 @@ export default function AtividadesPage() {
         onClearPeriod={handleClearPeriod}
         onExecutorChange={(val) => updateUrlFilters({ executor: val })}
         onStatusChange={(val) => updateUrlFilters({ status: val })}
+        onNaturezaChange={(val) => updateUrlFilters({ natureza: val })}
         onClearAll={resetFilters}
       />
 
@@ -720,8 +861,9 @@ export default function AtividadesPage() {
         <ActivitySummaryStrip
           kpis={effectiveKpis}
           loading={effectiveLoading}
-          activeStatus={selectedStatus}
-          onSelectStatus={(val) => updateUrlFilters({ status: val })}
+          activeStatuses={selectedStatuses}
+          onToggleStatus={handleToggleStatus}
+          onClearStatuses={() => updateUrlFilters({ status: [] })}
         />
 
         <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
