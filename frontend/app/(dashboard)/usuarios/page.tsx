@@ -419,8 +419,8 @@ export default function UsuariosPage() {
                   onChange={(e) => setRole(e.target.value as any)}
                   className="font-sans text-[13px] py-2 px-3 rounded-lg border border-line bg-panel text-ink outline-none cursor-pointer focus:border-teal transition-colors w-full"
                 >
-                  <option value="servidor">Servidor (Acesso de leitura)</option>
-                  <option value="coordenador">Coordenador (Acesso setorial)</option>
+                  <option value="servidor">Servidor (Visão geral e Atividades)</option>
+                  <option value="coordenador">Coordenador (Gestão operacional e sincronização)</option>
                   <option value="admin">Administrador (Controle total)</option>
                 </select>
               </div>

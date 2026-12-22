@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 
 from app.config import settings
-from app.dependencies import CurrentUser, DBSession
+from app.dependencies import AdminUser, CurrentUser, DBSession
 from app.domain.auth.schemas import LoginIn, RegisterIn, RegisterOut, TokenOut
 from app.domain.auth.services import authenticate, register_user
 from app.domain.users.schemas import UserOut
@@ -32,6 +32,7 @@ async def login(payload: LoginIn, db: DBSession):
 async def register(
     payload: RegisterIn,
     db: DBSession,
+    _: AdminUser,
 ):
     """
     Cria um novo usuário no sistema.

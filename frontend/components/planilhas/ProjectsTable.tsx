@@ -5,12 +5,14 @@ import { ApiProject } from "@/lib/api";
 interface ProjectsTableProps {
   loading: boolean;
   projects: ApiProject[];
+  canDelete?: boolean;
   handleDelete: (projectId: string, projectName: string) => Promise<void>;
 }
 
 export function ProjectsTable({
   loading,
   projects,
+  canDelete = false,
   handleDelete,
 }: ProjectsTableProps) {
   // ---- Formatação de data ----
@@ -60,9 +62,11 @@ export function ProjectsTable({
               <th className="text-[10.5px] uppercase tracking-wider text-ink-soft pb-[10px] font-semibold">
                 Status
               </th>
-              <th className="text-[10.5px] uppercase tracking-wider text-ink-soft pb-[10px] font-semibold text-right">
-                Ações
-              </th>
+              {canDelete && (
+                <th className="text-[10.5px] uppercase tracking-wider text-ink-soft pb-[10px] font-semibold text-right">
+                  Ações
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -85,15 +89,17 @@ export function ProjectsTable({
                     <CheckCircle2 className="w-3.5 h-3.5" /> Processado
                   </span>
                 </td>
-                <td className="py-3 text-right">
-                  <button
-                    onClick={() => handleDelete(proj.id, proj.name)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/30 transition-all cursor-pointer"
-                    title={`Remover projeto ${proj.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Remover
-                  </button>
-                </td>
+                {canDelete && (
+                  <td className="py-3 text-right">
+                    <button
+                      onClick={() => handleDelete(proj.id, proj.name)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/30 transition-all cursor-pointer"
+                      title={`Remover projeto ${proj.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remover
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

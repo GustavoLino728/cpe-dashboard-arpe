@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   fetchAtividades,
   extractCoordenadorias,
@@ -23,9 +24,12 @@ import {
   Trash2,
   Edit3,
   Loader2,
+  ShieldAlert,
 } from "lucide-react";
 
 export default function CoordenadoriasPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const canAccess = user?.role === "admin" || user?.role === "coordenador";
   const [atividades, setAtividades] = useState<Atividade[]>([]);
   const [coordenadoriasDb, setCoordenadoriasDb] = useState<ApiCoordenadoria[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,8 +65,9 @@ export default function CoordenadoriasPage() {
   }, []);
 
   useEffect(() => {
+    if (!canAccess) return;
     loadData();
-  }, [loadData]);
+  }, [canAccess, loadData]);
 
   // Extract unique coordinators from excel sheet activities
   const atividadesCoords = useMemo(
@@ -190,6 +195,32 @@ export default function CoordenadoriasPage() {
       setIsSaving(false);
     }
   };
+
+  if (authLoading) {
+    return null;
+  }
+
+  if (!canAccess) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 px-4 max-w-lg mx-auto text-center gap-4 animate-[fadeIn_0.2s_ease-out]">
+        <div className="w-16 h-16 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mb-2">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <h2 className="font-display font-bold text-[20px] text-ink leading-tight">
+          Acesso Restrito
+        </h2>
+        <p className="text-[13px] text-ink-soft leading-normal">
+          Apenas administradores e coordenadores podem acessar a gestão de responsáveis e alertas.
+        </p>
+        <Link
+          href="/atividades"
+          className="font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 hover:bg-teal/90 transition-colors"
+        >
+          Ir para Atividades
+        </Link>
+      </div>
+    );
+  }
 
   if (error && !loading && !isDrawerOpen) {
     return (
