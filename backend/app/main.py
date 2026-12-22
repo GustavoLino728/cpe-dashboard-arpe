@@ -73,6 +73,24 @@ def configure_sync_scheduler(
     )
     return scheduler
 
+
+def configure_application_schedulers(
+    scheduler: AsyncIOScheduler,
+    *,
+    deadline_job_func,
+    sync_job_func,
+    enable_deadline_alerts: bool,
+) -> AsyncIOScheduler:
+    """
+    Registra os jobs agendados da aplicação.
+    - Sincronização horária (07:00–13:00 Recife): sempre ativa.
+    - Alertas de prazo (30/60/90 dias e atrasadas): ativos apenas quando enable_deadline_alerts=True.
+    """
+    if enable_deadline_alerts:
+        configure_deadline_scheduler(scheduler, deadline_job_func)
+    configure_sync_scheduler(scheduler, sync_job_func)
+    return scheduler
+
 logging.basicConfig(
     level=logging.DEBUG if settings.app_debug else logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -123,8 +141,17 @@ async def lifespan(app: FastAPI):
         logger.error(f"❌ Erro ao executar seed do admin: {str(e)}")
 
     scheduler = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
-    configure_deadline_scheduler(scheduler, check_deadlines_job)
-    configure_sync_scheduler(scheduler, scheduled_google_sheets_sync_job)
+    configure_application_schedulers(
+        scheduler,
+        deadline_job_func=check_deadlines_job,
+        sync_job_func=scheduled_google_sheets_sync_job,
+        enable_deadline_alerts=settings.deadline_alerts_enabled,
+    )
+    if not settings.deadline_alerts_enabled:
+        logger.info(
+            "⏸️  Alertas automáticos de prazo (30/60/90 dias) suspensos temporariamente "
+            "(DEADLINE_ALERTS_ENABLED=false)."
+        )
     scheduler.start()
 
     for job in scheduler.get_jobs():

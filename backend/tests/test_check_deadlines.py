@@ -5,11 +5,18 @@ from uuid import uuid4
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.config import Settings
 from app.core.email import EmailDeliveryResult
 from app.domain.activities.models import Activity
 from app.domain.coordenadorias.models import Coordenadoria
+from app.domain.notifications import router as notifications_router
+from app.domain.projects.services import scheduled_google_sheets_sync_job
 from app.domain.users.models import User
-from app.main import SCHEDULER_TIMEZONE, configure_deadline_scheduler
+from app.main import (
+    SCHEDULER_TIMEZONE,
+    configure_application_schedulers,
+    configure_deadline_scheduler,
+)
 from app.scripts import check_deadlines
 
 
@@ -209,6 +216,56 @@ class TestCheckDeadlinesAndScheduler(unittest.IsolatedAsyncioTestCase):
         self.assertIn("minute='0'", str(jobs["check_deadlines_0600"].trigger))
         self.assertIn("hour='11'", str(jobs["check_deadlines_1130"].trigger))
         self.assertIn("minute='30'", str(jobs["check_deadlines_1130"].trigger))
+
+    async def test_deadline_alerts_suspended_by_default_keeping_hourly_sync_active(self):
+        from fastapi import HTTPException
+
+        self.assertFalse(Settings.model_fields["deadline_alerts_enabled"].default)
+
+        # Quando suspenso (padrão): agenda APENAS a sincronização horária (07h–13h)
+        scheduler_off = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
+        configure_application_schedulers(
+            scheduler_off,
+            deadline_job_func=check_deadlines.check_deadlines_job,
+            sync_job_func=scheduled_google_sheets_sync_job,
+            enable_deadline_alerts=False,
+        )
+        self.assertEqual(
+            {job.id for job in scheduler_off.get_jobs()},
+            {"sync_google_sheets_hourly"},
+        )
+
+        # Quando reativado: agenda sincronização horária + alertas 06:00 e 11:30
+        scheduler_on = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
+        configure_application_schedulers(
+            scheduler_on,
+            deadline_job_func=check_deadlines.check_deadlines_job,
+            sync_job_func=scheduled_google_sheets_sync_job,
+            enable_deadline_alerts=True,
+        )
+        self.assertEqual(
+            {job.id for job in scheduler_on.get_jobs()},
+            {"check_deadlines_0600", "check_deadlines_1130", "sync_google_sheets_hourly"},
+        )
+
+        # Disparo manual via rota admin também fica bloqueado com 503 enquanto suspenso
+        fake_admin = User(
+            id=uuid4(),
+            name="Admin",
+            email="admin@arpe.pe.gov.br",
+            password_hash="hash",
+            role="admin",
+            is_active=True,
+        )
+        with (
+            patch.object(notifications_router.settings, "deadline_alerts_enabled", False),
+            patch.object(notifications_router, "check_deadlines_job", AsyncMock()) as mock_job,
+            self.assertRaises(HTTPException) as ctx,
+        ):
+            await notifications_router.trigger_deadline_check(db=AsyncMock(), _=fake_admin)
+
+        self.assertEqual(ctx.exception.status_code, 503)
+        mock_job.assert_not_awaited()
 
 
 if __name__ == "__main__":

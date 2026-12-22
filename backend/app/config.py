@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     cookie_samesite: str = "lax"
 
     # Email — Brevo HTTP API (recomendado no Render Free, porta 443) + fallback SMTP
+    deadline_alerts_enabled: bool = False  # Alertas 30/60/90d suspensos temporariamente
     brevo_api_key: str | None = None
     email_sender_name: str = "CPE - ARPE"
     smtp_host: str | None = None

@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import uuid
 from fastapi import APIRouter, HTTPException, status
+from app.config import settings
 from app.core.email import EmailDeliveryError, send_email
 from app.dependencies import AdminUser, CurrentUser, DBSession
 from app.domain.notifications.deadline_policy import RECIFE_TZ, build_deadline_email_html
@@ -107,5 +108,10 @@ async def trigger_deadline_check(
     _: AdminUser,
 ):
     """Executa a checagem da régua de prazos sob demanda (restrito a administradores)."""
+    if not settings.deadline_alerts_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Os alertas de prazo (30/60/90 dias) estão temporariamente suspensos.",
+        )
     metrics = await check_deadlines_job(db_session=db)
     return DeadlineCheckOut(**metrics)
