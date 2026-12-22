@@ -36,6 +36,9 @@ const STORAGE_KEYS = {
   USER: "arpe-user",
 } as const;
 
+// Alinhado ao ACCESS_TOKEN_EXPIRE_MINUTES=1440 (24h / 1 dia) no backend
+export const SESSION_MAX_AGE_SECONDS = 24 * 3600;
+
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
@@ -78,7 +81,7 @@ function saveTokens(tokens: AuthTokens): void {
     
     // Salvar em cookie para o Next.js middleware (server-side)
     if (typeof window !== "undefined") {
-      document.cookie = `arpe-access-token=${tokens.access_token}; path=/; SameSite=Strict; max-age=${8 * 3600}`;
+      document.cookie = `arpe-access-token=${tokens.access_token}; path=/; SameSite=Strict; max-age=${SESSION_MAX_AGE_SECONDS}`;
     }
   } catch {
     console.warn("[Auth] Não foi possível salvar tokens no localStorage.");
@@ -213,6 +216,9 @@ export async function refreshAccessToken(): Promise<string | null> {
     const data = await res.json();
     try {
       localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+      if (typeof window !== "undefined") {
+        document.cookie = `arpe-access-token=${data.access_token}; path=/; SameSite=Strict; max-age=${SESSION_MAX_AGE_SECONDS}`;
+      }
     } catch {
       // silently ignore
     }
