@@ -7,9 +7,12 @@ from app.domain.projects.activity_filters import (
     escape_like_term,
     fold_accents,
     matches_period_scope,
+    normalize_multi_filter_values,
     normalize_period_ref,
     normalize_status_filter_key,
+    normalize_status_filter_keys,
     parse_month_bounds,
+    parse_status_filter_tokens,
     resolve_period_bounds,
     summarize_activity_kpis,
 )
@@ -99,12 +102,12 @@ class TestActivityFiltersDomain(unittest.TestCase):
 
     def test_summarize_activity_kpis_counts_all_five_buckets(self):
         result = summarize_activity_kpis(
-            ["Concluído", "Atrasado", "Em andamento", "A Iniciar", "A Iniciar"]
+            ["Concluído", "Atrasado", "Em andamento", "A Iniciar", "A Iniciar", "Suspenso"]
         )
         self.assertEqual(
             result,
             {
-                "total": 5,
+                "total": 6,
                 "concluidas": 1,
                 "atrasadas": 1,
                 "em_andamento": 1,
@@ -116,10 +119,21 @@ class TestActivityFiltersDomain(unittest.TestCase):
         ref = date(2026, 11, 26)
         self.assertEqual(classify_effective_status(None, None, ref), "A Iniciar")
         self.assertEqual(classify_effective_status("   ", date(2026, 12, 10), ref), "A Iniciar")
-        self.assertEqual(classify_effective_status("A Iniciar", date(2026, 11, 1), ref), "Atrasado")
+        # Prazo vencido NÃO transforma automaticamente em 'Atrasado' (status é manual na planilha)
+        self.assertEqual(classify_effective_status("A Iniciar", date(2026, 11, 1), ref), "A Iniciar")
         self.assertEqual(classify_effective_status("Em andamento", date(2026, 12, 1), ref), "Em andamento")
-        self.assertEqual(classify_effective_status("Em andamento", date(2026, 11, 20), ref), "Atrasado")
+        self.assertEqual(classify_effective_status("Em andamento", date(2026, 11, 20), ref), "Em andamento")
         self.assertEqual(classify_effective_status("Concluído", date(2025, 1, 1), ref), "Concluído")
+        # 'Atrasado' vem exclusivamente quando marcado manualmente na planilha
+        self.assertEqual(classify_effective_status("Atrasado", date(2027, 6, 1), ref), "Atrasado")
+        # Novos status criados na planilha são preservados verbatim mesmo com data passada
+        self.assertEqual(classify_effective_status("Suspenso", date(2025, 1, 1), ref), "Suspenso")
+        self.assertEqual(classify_effective_status("  Aguardando   Concessionária ", date(2025, 1, 1), ref), "Aguardando Concessionária")
+
+        self.assertEqual(
+            parse_status_filter_tokens(["warn", "Suspenso", "Atrasado", "suspenso"]),
+            (("canonical", "warn"), ("custom", "suspenso"), ("canonical", "late")),
+        )
 
     def test_matches_period_scope_rn04_milestone_and_explicit_ref_modes(self):
         dec_start = date(2026, 12, 1)
@@ -197,6 +211,27 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertTrue(matches_period_scope(None, date(2026, 12, 20), None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), None, None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), None, dec_end))
+
+    def test_normalize_multi_filter_values_and_status_keys(self):
+        self.assertEqual(normalize_multi_filter_values(None), ())
+        self.assertEqual(normalize_multi_filter_values("todos"), ())
+        self.assertEqual(
+            normalize_multi_filter_values(["DSAN", "  DEF ", "dsan", "todas", ""]),
+            ("DSAN", "DEF"),
+        )
+        # Vírgulas em nomes de instrumentos não são quebradas quando split_commas=False
+        self.assertEqual(
+            normalize_multi_filter_values(["Contrato A, B", "Contrato C"]),
+            ("Contrato A, B", "Contrato C"),
+        )
+        self.assertEqual(
+            normalize_status_filter_keys(["warn", "late", "Em andamento", "pending"]),
+            ("warn", "late", "pending"),
+        )
+        self.assertEqual(
+            normalize_status_filter_keys("ok,late"),
+            ("ok", "late"),
+        )
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import {
   buildCoordColors,
   parseLocalIsoDate,
   statusMap,
+  getStatusVisual,
   Atividade,
 } from "@/lib/api";
 
@@ -139,13 +140,33 @@ export function useDashboardData() {
   }, [coordenadorias, coordColors, atividades]);
 
   const donutStatusData = useMemo(() => {
-    return [
-      { name: "Concluído", value: done, color: statusMap.ok.corHex },
-      { name: "Em andamento", value: progress, color: statusMap.warn.corHex },
-      { name: "A Iniciar", value: notStarted, color: statusMap.pending.corHex },
-      { name: "Atrasado", value: late, color: statusMap.late.corHex },
-    ].filter((item) => item.value > 0);
-  }, [done, progress, notStarted, late]);
+    const standardOrder = ["Concluído", "Em andamento", "A Iniciar", "Atrasado"];
+    const counts = new Map<string, { value: number; color: string }>();
+
+    filteredData.forEach((d) => {
+      const label = d.status_label || statusMap[d.status]?.label || "A Iniciar";
+      const color = getStatusVisual(d.status, label).corHex;
+      const existing = counts.get(label);
+      if (existing) {
+        existing.value += 1;
+      } else {
+        counts.set(label, { value: 1, color });
+      }
+    });
+
+    const orderedLabels = [
+      ...standardOrder.filter((label) => counts.has(label)),
+      ...Array.from(counts.keys())
+        .filter((label) => !standardOrder.includes(label))
+        .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    ];
+
+    return orderedLabels.map((name) => ({
+      name,
+      value: counts.get(name)!.value,
+      color: counts.get(name)!.color,
+    }));
+  }, [filteredData]);
 
   const donutRespData = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -165,21 +186,24 @@ export function useDashboardData() {
       }));
   }, [filteredData]);
 
-  const barChartData = useMemo(() => {
+  const { barChartData, barStatusSeries } = useMemo(() => {
     const MONTHS_PT: Record<number, string> = {
       1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun",
       7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez",
     };
 
+    const standardSeries: Array<{ label: string; color: string }> = [
+      { label: "Concluído", color: statusMap.ok.corHex },
+      { label: "Em andamento", color: statusMap.warn.corHex },
+      { label: "A Iniciar", color: statusMap.pending.corHex },
+      { label: "Atrasado", color: statusMap.late.corHex },
+    ];
+    const standardLabels = new Set(standardSeries.map((s) => s.label));
+    const customSeriesMap = new Map<string, string>();
+
     const buckets: Record<
       string,
-      {
-        sortKey: string;
-        "Concluído": number;
-        "Em andamento": number;
-        "A Iniciar": number;
-        Atrasado: number;
-      }
+      { sortKey: string; counts: Record<string, number> }
     > = {};
 
     filteredData.forEach((d) => {
@@ -188,32 +212,41 @@ export function useDashboardData() {
       if (!dt) return;
       const m = dt.getMonth() + 1;
       const y = dt.getFullYear();
-      const label = `${MONTHS_PT[m]}/${String(y).slice(-2)}`;
+      const monthLabel = `${MONTHS_PT[m]}/${String(y).slice(-2)}`;
       const sortKey = `${y}-${String(m).padStart(2, "0")}`;
-      if (!buckets[label]) {
-        buckets[label] = {
-          sortKey,
-          "Concluído": 0,
-          "Em andamento": 0,
-          "A Iniciar": 0,
-          Atrasado: 0,
-        };
+      if (!buckets[monthLabel]) {
+        buckets[monthLabel] = { sortKey, counts: {} };
       }
-      if (d.status === "ok") buckets[label]["Concluído"]++;
-      else if (d.status === "warn") buckets[label]["Em andamento"]++;
-      else if (d.status === "pending") buckets[label]["A Iniciar"]++;
-      else if (d.status === "late") buckets[label].Atrasado++;
+      const statusLabel =
+        d.status_label || statusMap[d.status]?.label || "A Iniciar";
+      if (!standardLabels.has(statusLabel) && !customSeriesMap.has(statusLabel)) {
+        customSeriesMap.set(
+          statusLabel,
+          getStatusVisual(d.status, statusLabel).corHex
+        );
+      }
+      buckets[monthLabel].counts[statusLabel] =
+        (buckets[monthLabel].counts[statusLabel] ?? 0) + 1;
     });
 
-    return Object.entries(buckets)
+    const series = [
+      ...standardSeries,
+      ...Array.from(customSeriesMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b, "pt-BR"))
+        .map(([label, color]) => ({ label, color })),
+    ];
+
+    const data = Object.entries(buckets)
       .sort(([, a], [, b]) => a.sortKey.localeCompare(b.sortKey))
-      .map(([name, vals]) => ({
-        name,
-        "Concluído": vals["Concluído"],
-        "Em andamento": vals["Em andamento"],
-        "A Iniciar": vals["A Iniciar"],
-        Atrasado: vals.Atrasado,
-      }));
+      .map(([name, bucket]) => {
+        const row: Record<string, string | number> = { name };
+        for (const s of series) {
+          row[s.label] = bucket.counts[s.label] ?? 0;
+        }
+        return row;
+      });
+
+    return { barChartData: data, barStatusSeries: series };
   }, [filteredData]);
 
   return {
@@ -250,6 +283,7 @@ export function useDashboardData() {
       donutStatusData,
       donutRespData,
       barChartData,
+      barStatusSeries,
     },
   };
 }

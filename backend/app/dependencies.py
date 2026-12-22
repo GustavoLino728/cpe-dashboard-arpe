@@ -58,6 +58,12 @@ async def get_current_user(
             detail="Usuário autenticado não encontrado.",
         )
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Conta de usuário desativada.",
+        )
+
     set_current_user_id(user_id)
     return user
 
@@ -80,4 +86,5 @@ def require_roles(*roles: str):
 
 
 AdminUser = Annotated[User, Depends(require_role("admin"))]
-SyncAuthorizedUser = Annotated[User, Depends(require_roles("admin", "coordenador"))]
+CoordinatorOrAdminUser = Annotated[User, Depends(require_roles("admin", "coordenador"))]
+SyncAuthorizedUser = CoordinatorOrAdminUser

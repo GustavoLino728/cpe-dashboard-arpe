@@ -1,12 +1,18 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
+import { useAuth } from "@/contexts/AuthContext";
 import { usePlanilhasData } from "@/hooks/usePlanilhasData";
 import { UploadSection } from "@/components/planilhas/UploadSection";
 import { ProjectsTable } from "@/components/planilhas/ProjectsTable";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw, ShieldAlert } from "lucide-react";
 
 export default function PlanilhasPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const canAccess = user?.role === "admin" || user?.role === "coordenador";
+  const canDeleteProjects = user?.role === "admin";
+
   const {
     projects,
     loading,
@@ -21,7 +27,33 @@ export default function PlanilhasPage() {
     loadData,
     handleSync,
     handleDelete,
-  } = usePlanilhasData();
+  } = usePlanilhasData(canAccess);
+
+  if (authLoading) {
+    return null;
+  }
+
+  if (!canAccess) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 px-4 max-w-lg mx-auto text-center gap-4 animate-[fadeIn_0.2s_ease-out]">
+        <div className="w-16 h-16 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mb-2">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <h2 className="font-display font-bold text-[20px] text-ink leading-tight">
+          Acesso Restrito
+        </h2>
+        <p className="text-[13px] text-ink-soft leading-normal">
+          Apenas administradores e coordenadores podem acessar a sincronização de planilhas.
+        </p>
+        <Link
+          href="/atividades"
+          className="font-sans text-[13px] font-semibold text-white bg-teal rounded-lg py-2 px-4 hover:bg-teal/90 transition-colors"
+        >
+          Ir para Atividades
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -59,6 +91,7 @@ export default function PlanilhasPage() {
       <ProjectsTable
         loading={loading}
         projects={projects}
+        canDelete={canDeleteProjects}
         handleDelete={handleDelete}
       />
     </div>

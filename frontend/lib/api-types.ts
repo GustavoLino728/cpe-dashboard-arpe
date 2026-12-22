@@ -71,6 +71,7 @@ export interface ActivityKpis {
   atrasadas: number;
   em_andamento: number;
   a_iniciar: number;
+  outros_status?: Record<string, number>;
 }
 
 export interface ApiSyncStatus {
@@ -150,7 +151,7 @@ export interface ApiTimelineEvent {
   fase: string;
 }
 
-export type StatusType = "ok" | "warn" | "late" | "pending";
+export type StatusType = "ok" | "warn" | "late" | "pending" | "custom";
 
 export interface Atividade {
   id: string;
@@ -172,6 +173,7 @@ export interface Atividade {
   progresso: number;
   prazo: string;
   status: StatusType;
+  status_label: string;
   projeto?: string;
   data_inicio?: string | null;
   initial_deadline_text?: string | null;
@@ -219,6 +221,8 @@ export interface PaginatedAtividades {
   mraes: string[];
   instrumentos: string[];
   executores: string[];
+  statuses: string[];
+  naturezas: string[];
 }
 
 export type PeriodRefType = "ambos" | "final" | "inicial";
@@ -228,17 +232,18 @@ export interface PaginatedActivitiesQuery {
   limit?: number;
   search?: string;
   mrae?: string;
-  instrumento?: string;
+  instrumento?: string | string[];
   mes_inicial?: string;
   ano_inicial?: string;
   mes_final?: string;
   ano_final?: string;
   periodo_ref?: PeriodRefType;
-  executor?: string;
-  coordenadoria?: string;
+  executor?: string | string[];
+  coordenadoria?: string | string[];
   responsavel?: string;
-  project?: string;
-  status?: string;
+  project?: string | string[];
+  status?: string | string[];
+  natureza?: string | string[];
   prazo?: string;
   activityId?: string;
 }

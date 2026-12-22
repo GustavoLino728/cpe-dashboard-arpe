@@ -9,9 +9,9 @@ import {
   ApiSyncStatus,
 } from "@/lib/api";
 
-export function usePlanilhasData() {
+export function usePlanilhasData(enabled = true) {
   const [projects, setProjects] = useState<ApiProject[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
 
   const [uploading, setUploading] = useState(false);
@@ -49,8 +49,9 @@ export function usePlanilhasData() {
   }, [loadSyncStatus]);
 
   useEffect(() => {
+    if (!enabled) return;
     loadData();
-  }, [loadData]);
+  }, [enabled, loadData]);
 
   useEffect(() => {
     if (cooldownRemaining <= 0) return;

@@ -373,3 +373,23 @@ async def sync_projects_from_google_sheets(
                     db_log.finished_at = datetime.now(timezone.utc)
                     await log_session.commit()
             raise
+
+
+async def scheduled_google_sheets_sync_job() -> int:
+    """
+    Job agendado (07:00 às 13:00, de hora em hora, fuso Recife) para sincronizar
+    automaticamente as abas Concessão e Água para todos os usuários da CPE.
+    Captura falhas sem derrubar o agendador e registra o resultado em SyncLog.
+    """
+    if not settings.google_sheet_url or not settings.google_sheet_url.strip():
+        logger.warning(
+            "⏰ Sincronização automática ignorada: GOOGLE_SHEET_URL não configurada."
+        )
+        return 0
+
+    try:
+        saved_projects = await sync_projects_from_google_sheets(triggered_by="cron")
+        return sum(len(p.activities) for p in saved_projects)
+    except Exception:
+        logger.exception("❌ Falha na sincronização automática agendada com Google Sheets.")
+        return 0

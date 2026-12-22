@@ -1,6 +1,7 @@
 import calendar
 import re
 import unicodedata
+from collections.abc import Sequence
 from datetime import date
 
 MIN_FILTER_YEAR = 2024
@@ -145,6 +146,41 @@ def clean_executor_label(name: str | None) -> str:
     return trimmed
 
 
+def normalize_multi_filter_values(
+    raw: str | Sequence[str] | None,
+    *,
+    split_commas: bool = False,
+) -> tuple[str, ...]:
+    """
+    Normaliza parâmetros de filtro de múltipla escolha aceitando string única
+    ou lista de valores repetidos na query string, ignorando 'todos'/'todas' e duplicatas.
+    """
+    if raw is None:
+        return ()
+
+    raw_items: list[str]
+    if isinstance(raw, str):
+        raw_items = [raw]
+    else:
+        raw_items = [str(item) for item in raw if item is not None]
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        parts = item.split(",") if split_commas else [item]
+        for part in parts:
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            folded = fold_accents(cleaned)
+            if folded in ("todos", "todas"):
+                continue
+            if folded not in seen:
+                seen.add(folded)
+                normalized.append(cleaned)
+    return tuple(normalized)
+
+
 def normalize_status_filter_key(status_filter: str | None) -> str | None:
     """
     Normaliza chaves de API ('ok', 'warn', 'pending', 'late') ou rotulos de UI para chave canonica.
@@ -165,25 +201,79 @@ def normalize_status_filter_key(status_filter: str | None) -> str | None:
     return None
 
 
+def normalize_status_filter_keys(
+    status_filter: str | Sequence[str] | None,
+) -> tuple[str, ...]:
+    """
+    Normaliza múltiplos filtros de status ('pending', 'warn', 'ok', 'late' ou rótulos PT-BR)
+    sem duplicatas, preservando a ordem informada.
+    """
+    raw_values = normalize_multi_filter_values(status_filter, split_commas=True)
+    keys: list[str] = []
+    seen: set[str] = set()
+    for val in raw_values:
+        key = normalize_status_filter_key(val)
+        if key and key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return tuple(keys)
+
+
+CANONICAL_STATUS_LABELS: tuple[str, ...] = (
+    "A Iniciar",
+    "Em andamento",
+    "Concluído",
+    "Atrasado",
+)
+
+
+def parse_status_filter_tokens(
+    status_filter: str | Sequence[str] | None,
+) -> tuple[tuple[str, str], ...]:
+    """
+    Interpreta filtros de status (único ou múltiplos) aceitando tanto os 4 status
+    padrão ('pending'/'A Iniciar', 'warn'/'Em andamento', 'ok'/'Concluído',
+    'late'/'Atrasado') quanto qualquer status customizado criado na planilha.
+
+    Retorna tuplas ('canonical', key) ou ('custom', folded_label).
+    """
+    raw_values = normalize_multi_filter_values(status_filter, split_commas=True)
+    tokens: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for val in raw_values:
+        canonical = normalize_status_filter_key(val)
+        token = ("canonical", canonical) if canonical else ("custom", fold_accents(val))
+        if token not in seen:
+            seen.add(token)
+            tokens.append(token)
+    return tuple(tokens)
+
+
 def classify_effective_status(
     raw_status: str | None,
-    effective_deadline: date | None,
+    effective_deadline: date | None = None,
     reference_date: date | None = None,
 ) -> str:
     """
-    RN01 — Classifica o status efetivo de uma atividade para filtros e KPIs:
-    'Concluído', 'Atrasado', 'Em andamento' ou 'A Iniciar'.
+    Classifica o status da atividade respeitando integralmente o valor preenchido
+    na planilha (sem conversão automática para 'Atrasado' por prazo vencido).
+    Status novos criados na planilha são preservados verbatim.
     """
-    today = reference_date or date.today()
-    normalized = (raw_status or "").strip().lower()
+    _ = effective_deadline, reference_date
+    cleaned = re.sub(r"\s+", " ", (raw_status or "")).strip()
+    if not cleaned:
+        return "A Iniciar"
+    folded = fold_accents(cleaned)
 
-    if "conclu" in normalized:
+    if "conclu" in folded:
         return "Concluído"
-    if effective_deadline is not None and effective_deadline < today:
+    if "atrasad" in folded:
         return "Atrasado"
-    if "andamento" in normalized:
+    if "andamento" in folded or "em_andamento" in folded:
         return "Em andamento"
-    return "A Iniciar"
+    if "iniciar" in folded or "iniciado" in folded:
+        return "A Iniciar"
+    return cleaned
 
 
 def normalize_period_ref(period_ref: str | None) -> str:
@@ -258,7 +348,8 @@ def matches_period_scope(
 
 def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:
     """
-    Agrega os 5 contadores reativos da faixa de KPIs sobre um conjunto de status efetivos.
+    Agrega os 5 contadores reativos da faixa de KPIs sobre um conjunto de status.
+    Status customizados entram em 'total' sem inflar 'a_iniciar'.
     """
     summary = {
         "total": len(effective_statuses),
@@ -268,12 +359,13 @@ def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:
         "a_iniciar": 0,
     }
     for current in effective_statuses:
-        if current == "Concluído":
+        key = normalize_status_filter_key(current)
+        if key == "ok":
             summary["concluidas"] += 1
-        elif current == "Atrasado":
+        elif key == "late":
             summary["atrasadas"] += 1
-        elif current == "Em andamento":
+        elif key == "warn":
             summary["em_andamento"] += 1
-        else:
+        elif key == "pending":
             summary["a_iniciar"] += 1
     return summary

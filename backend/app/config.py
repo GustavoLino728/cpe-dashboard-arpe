@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # Auth — JWT
     secret_key: str = "troque-esta-chave-em-producao-com-openssl-rand-hex-32"
     algorithm: str = "HS256"
-    access_token_expire_minutes: int = 480  # 8h
+    access_token_expire_minutes: int = 1440  # 24h (1 dia)
 
     # Auth — Cookie
     cookie_name: str = "access_token"

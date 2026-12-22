@@ -131,6 +131,7 @@ export default function DashboardHome() {
         donutStatusData={charts.donutStatusData}
         donutRespData={charts.donutRespData}
         barChartData={charts.barChartData}
+        barStatusSeries={charts.barStatusSeries}
         selectedCoord={selectedCoord}
         selectedProject={selectedProject}
         includeCoordFilter={scope === "coordenadoria"}

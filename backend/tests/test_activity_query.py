@@ -175,15 +175,18 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
                 _FakeScalarResult(["MRAE - I", "MRAE - II"]),
                 _FakeScalarResult(["Contrato de Concessão", "Contrato de Interdependência"]),
                 _FakeScalarResult([["ARPE (DSAN)"], ["CCPE", "DEF"], ["Sem Setor"]]),
+                _FakeScalarResult(["A Iniciar", "Em andamento", "Suspenso"]),
+                _FakeScalarResult(["Por demanda", "Vigência do contrato"]),
                 _FakeKpiResult(
                     SimpleNamespace(
                         total=12,
                         concluidas=2,
                         atrasadas=1,
                         em_andamento=3,
-                        a_iniciar=6,
+                        a_iniciar=5,
                     )
                 ),
+                _FakeRowsResult([("Suspenso", 1)]),
                 _FakeRowsResult([(activity, "Concessão")]),
             ]
         )
@@ -198,6 +201,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
             mes_final="2026-11",
             executor="DSAN",
             status_filter="pending",
+            natureza="Por demanda",
             search="filtros de agua recebidos",
         )
 
@@ -206,7 +210,16 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.kpis.concluidas, 2)
         self.assertEqual(response.kpis.atrasadas, 1)
         self.assertEqual(response.kpis.em_andamento, 3)
-        self.assertEqual(response.kpis.a_iniciar, 6)
+        self.assertEqual(response.kpis.a_iniciar, 5)
+        self.assertEqual(response.kpis.outros_status, {"Suspenso": 1})
+        self.assertEqual(
+            response.statuses,
+            ["A Iniciar", "Em andamento", "Concluído", "Atrasado", "Suspenso"],
+        )
+        self.assertEqual(
+            response.naturezas,
+            ["Por demanda", "Vigência do contrato"],
+        )
         self.assertEqual(response.mraes, ["MRAE - I", "MRAE - II"])
         self.assertEqual(
             response.instrumentos,
@@ -319,6 +332,93 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.media_type, EXCEL_MEDIA_TYPE)
         self.assertIn(
             'attachment; filename="atividades_arpe_agua_',
+            response.headers.get("content-disposition", ""),
+        )
+        self.assertTrue(response.body.startswith(b"PK"))
+
+    def test_multi_select_filters_compile_in_and_or_clauses_keeping_mrae_single(self):
+        params = ActivityQueryParams(
+            mrae="MRAE - I",
+            project=["Concessão", "Água"],
+            instrumento=["Contrato de Concessão", "Contrato de Produção de Água"],
+            executor=["DSAN", "DEF", "ARPE (DSAN)"],
+            status_filter=["warn", "late", "Suspenso"],
+            natureza=["Por demanda", "Vigência do contrato"],
+            reference_date=date(2026, 12, 22),
+        )
+        items_stmt, kpis_stmt = build_activities_select_and_kpis_queries(params)
+        compiled = items_stmt.compile(dialect=postgresql.dialect())
+        sql_text = str(compiled)
+
+        # MRAE permanece comparação única (=)
+        self.assertIn("mrae - i", compiled.params.values())
+        # Projeto, Instrumento e Executor usam IN (...) com valores normalizados
+        self.assertIn(" IN (", sql_text)
+        flat_params = []
+        for val in compiled.params.values():
+            if isinstance(val, (list, tuple)):
+                flat_params.extend(val)
+            else:
+                flat_params.append(val)
+        self.assertIn("concessao", flat_params)
+        self.assertIn("agua", flat_params)
+        self.assertIn("contrato de concessao", flat_params)
+        self.assertIn("contrato de producao de agua", flat_params)
+        self.assertIn("dsan", flat_params)
+        self.assertIn("arpe (dsan)", flat_params)
+        self.assertIn("def", flat_params)
+        self.assertIn("arpe (def)", flat_params)
+        # Status customizado ('Suspenso') + status manual 'Atrasado' (sem prazo < hoje)
+        self.assertIn("suspenso", flat_params)
+        self.assertIn("%atrasad%", flat_params)
+        self.assertIn("por demanda", flat_params)
+        self.assertIn("vigencia do contrato", flat_params)
+        self.assertNotIn("coalesce(activities.new_date, activities.deadline) <", sql_text)
+        # Status múltiplos combinados com OR
+        self.assertIn(" OR ", sql_text)
+        # KPIs recebem os mesmos filtros
+        kpis_sql = str(kpis_stmt.compile(dialect=postgresql.dialect()))
+        self.assertIn(" IN (", kpis_sql)
+
+    async def test_export_filtered_activities_supports_multi_select_lists_and_filename(self):
+        now = datetime.now(timezone.utc)
+        proj_id = uuid4()
+        activity = Activity(
+            id=uuid4(),
+            project_id=proj_id,
+            source_row_key="row-exp-multi",
+            mrae="MRAE - I",
+            instrument="Contrato de Concessão",
+            nature="Por demanda",
+            description="Ação filtrada por múltiplos critérios",
+            department=["DSAN", "DEF"],
+            start_date=date(2026, 4, 2),
+            status="Em andamento",
+            created_at=now,
+            updated_at=now,
+        )
+        fake_user = User(
+            name="Coordenador",
+            email="coord@arpe.pe.gov.br",
+            password_hash="hash",
+            role="coordenador",
+            is_active=True,
+        )
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_FakeRowsResult([(activity, "Concessão")]))
+
+        response = await projects_router.export_filtered_activities_excel(
+            _=fake_user,
+            db=db,
+            project=["Concessão", "Água"],
+            executor=["DSAN", "DEF"],
+            status_filter=["warn", "late"],
+            mrae="MRAE - I",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            'attachment; filename="atividades_arpe_concessao_agua_',
             response.headers.get("content-disposition", ""),
         )
         self.assertTrue(response.body.startswith(b"PK"))

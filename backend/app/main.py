@@ -26,7 +26,6 @@ def configure_deadline_scheduler(
 ) -> AsyncIOScheduler:
     """
     Configura disparos de alertas de prazo (sino + e-mail) às 06:00 e 11:30 no fuso de Recife.
-    A sincronização com Google Sheets permanece manual (com cooldown de 60s).
     """
     scheduler.add_job(
         job_func,
@@ -46,6 +45,30 @@ def configure_deadline_scheduler(
         timezone=SCHEDULER_TIMEZONE,
         id="check_deadlines_1130",
         replace_existing=True,
+        misfire_grace_time=300,
+    )
+    return scheduler
+
+
+def configure_sync_scheduler(
+    scheduler: AsyncIOScheduler,
+    job_func,
+) -> AsyncIOScheduler:
+    """
+    Configura sincronização automática com o Google Sheets de hora em hora,
+    das 07:00 às 13:00 (07:00, 08:00, 09:00, 10:00, 11:00, 12:00 e 13:00),
+    no fuso de Recife (America/Recife).
+    """
+    scheduler.add_job(
+        job_func,
+        "cron",
+        hour="7-13",
+        minute=0,
+        timezone=SCHEDULER_TIMEZONE,
+        id="sync_google_sheets_hourly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
         misfire_grace_time=300,
     )
     return scheduler
@@ -79,6 +102,7 @@ async def lifespan(app: FastAPI):
 
     from app.scripts.seed_admin import seed_admin
     from app.scripts.check_deadlines import check_deadlines_job
+    from app.domain.projects.services import scheduled_google_sheets_sync_job
 
     if not settings.is_production:
         try:
@@ -100,6 +124,7 @@ async def lifespan(app: FastAPI):
 
     scheduler = AsyncIOScheduler(timezone=SCHEDULER_TIMEZONE)
     configure_deadline_scheduler(scheduler, check_deadlines_job)
+    configure_sync_scheduler(scheduler, scheduled_google_sheets_sync_job)
     scheduler.start()
 
     for job in scheduler.get_jobs():
@@ -112,7 +137,7 @@ async def lifespan(app: FastAPI):
     yield
 
     scheduler.shutdown()
-    logger.info("⏰ Agendador de alertas de prazo encerrado")
+    logger.info("⏰ Agendador de jobs (alertas e sincronização) encerrado")
     logger.info("🛑 Gestão de Projetos - API encerrado")
 
 

@@ -67,8 +67,11 @@ export function UploadSection({
                 <strong className="font-medium text-ink">
                   {formatSyncTimestamp(syncStatus.last_sync_at)}
                 </strong>
+                {syncStatus.last_sync_by && (
+                  <> ({syncStatus.last_sync_by === "cron" ? "automática" : "manual"})</>
+                )}
                 {syncStatus.last_sync_items != null && (
-                  <> ({syncStatus.last_sync_items} ações)</>
+                  <> • {syncStatus.last_sync_items} ações</>
                 )}
               </span>
             </p>
@@ -142,6 +145,7 @@ export function UploadSection({
               <ul className="list-disc list-inside pl-1 flex flex-col gap-1 text-[12px] text-ink-soft/95">
                 <li>A conexão utiliza Conta de Serviço ou chave API configurada no backend.</li>
                 <li>O sistema processa as abas <b>Concessão</b> e <b>Água</b> preservando o histórico de notificações (Upsert idempotente).</li>
+                <li>A sincronização automática roda <b>de hora em hora, das 07:00 às 13:00</b> (horário de Recife), atualizando os dados para todos os usuários da CPE.</li>
                 <li>Para proteger a cota da API do Google, cliques manuais respeitam um intervalo mínimo de <b>60 segundos</b>.</li>
               </ul>
             </div>

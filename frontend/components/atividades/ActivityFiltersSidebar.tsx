@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { Filter, RotateCcw, Search, X } from "lucide-react";
+import { MultiSelectFilter, MultiSelectOption } from "./MultiSelectFilter";
 
 export const MIN_FILTER_YEAR = 2024;
 export const MAX_FILTER_YEAR = 2100;
@@ -48,16 +49,39 @@ export function isPeriodRangeInverted(
   return startYear * 12 + startMonth > endYear * 12 + endMonth;
 }
 
+const CANONICAL_STATUS_VALUE_BY_LABEL: Record<string, string> = {
+  "a iniciar": "pending",
+  "em andamento": "warn",
+  concluido: "ok",
+  atrasado: "late",
+};
+
+const DEFAULT_STATUS_OPTIONS: MultiSelectOption[] = [
+  { value: "pending", label: "A Iniciar" },
+  { value: "warn", label: "Em andamento" },
+  { value: "ok", label: "Concluído" },
+  { value: "late", label: "Atrasado" },
+];
+
+function foldStatusLabel(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
 export interface ActivitySidebarFiltersState {
   search: string;
   mrae: string;
-  instrumento: string;
+  instrumento: string[];
   anoInicial: string;
   mesInicial: string;
   anoFinal: string;
   mesFinal: string;
-  executor: string;
-  status: string;
+  executor: string[];
+  status: string[];
+  natureza: string[];
   prazo: string;
   project: string;
   responsavel: string;
@@ -69,12 +93,14 @@ interface ActivityFiltersSidebarProps {
   mraes: string[];
   instrumentos: string[];
   executores: string[];
+  statuses?: string[];
+  naturezas?: string[];
   hasActiveFilters: boolean;
   periodInvertedError?: boolean;
   onSearchChange: (val: string) => void;
   onProjectChange: (val: string) => void;
   onMraeChange: (val: string) => void;
-  onInstrumentoChange: (val: string) => void;
+  onInstrumentoChange: (val: string[]) => void;
   onAnoInicialChange: (val: string) => void;
   onClearAnoInicial?: () => void;
   onMesInicialChange: (val: string) => void;
@@ -82,8 +108,9 @@ interface ActivityFiltersSidebarProps {
   onClearAnoFinal?: () => void;
   onMesFinalChange: (val: string) => void;
   onClearPeriod: () => void;
-  onExecutorChange: (val: string) => void;
-  onStatusChange: (val: string) => void;
+  onExecutorChange: (val: string[]) => void;
+  onStatusChange: (val: string[]) => void;
+  onNaturezaChange: (val: string[]) => void;
   onClearAll: () => void;
 }
 
@@ -119,6 +146,8 @@ export function ActivityFiltersSidebar({
   mraes,
   instrumentos,
   executores,
+  statuses = [],
+  naturezas = [],
   hasActiveFilters,
   periodInvertedError = false,
   onSearchChange,
@@ -134,6 +163,7 @@ export function ActivityFiltersSidebar({
   onClearPeriod,
   onExecutorChange,
   onStatusChange,
+  onNaturezaChange,
   onClearAll,
 }: ActivityFiltersSidebarProps) {
   const trimmedStartYear = filters.anoInicial.trim();
@@ -154,6 +184,38 @@ export function ActivityFiltersSidebar({
       filters.anoFinal ||
       filters.mesFinal
   );
+
+  const instrumentoOptions = useMemo<MultiSelectOption[]>(
+    () => instrumentos.map((inst) => ({ value: inst, label: inst })),
+    [instrumentos]
+  );
+
+  const executorOptions = useMemo<MultiSelectOption[]>(
+    () => executores.map((exec) => ({ value: exec, label: exec })),
+    [executores]
+  );
+
+  const naturezaOptions = useMemo<MultiSelectOption[]>(
+    () => naturezas.map((nat) => ({ value: nat, label: nat })),
+    [naturezas]
+  );
+
+  const statusOptions = useMemo<MultiSelectOption[]>(() => {
+    if (statuses.length === 0) return DEFAULT_STATUS_OPTIONS;
+    const options: MultiSelectOption[] = [];
+    const seenValues = new Set<string>();
+    for (const label of statuses) {
+      const trimmed = label.trim();
+      if (!trimmed) continue;
+      const canonicalValue =
+        CANONICAL_STATUS_VALUE_BY_LABEL[foldStatusLabel(trimmed)] ?? trimmed;
+      const key = canonicalValue.toLowerCase();
+      if (seenValues.has(key)) continue;
+      seenValues.add(key);
+      options.push({ value: canonicalValue, label: trimmed });
+    }
+    return options.length > 0 ? options : DEFAULT_STATUS_OPTIONS;
+  }, [statuses]);
 
   return (
     <aside
@@ -221,7 +283,7 @@ export function ActivityFiltersSidebar({
         </div>
       </div>
 
-      {/* Tabela / Aba (Concessão, Água...) */}
+      {/* Tabela / Aba (Concessão, Água...) — seleção única */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label
@@ -252,7 +314,7 @@ export function ActivityFiltersSidebar({
         </select>
       </div>
 
-      {/* MRAE */}
+      {/* MRAE — seleção única */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label
@@ -280,7 +342,7 @@ export function ActivityFiltersSidebar({
         </select>
       </div>
 
-      {/* Instrumento (Dinâmico) */}
+      {/* Instrumento (Dinâmico) — múltipla escolha */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label
@@ -289,26 +351,21 @@ export function ActivityFiltersSidebar({
           >
             Instrumento
           </label>
-          {filters.instrumento !== "todos" && (
+          {filters.instrumento.length > 0 && (
             <ClearFieldButton
               label="Instrumento"
-              onClick={() => onInstrumentoChange("todos")}
+              onClick={() => onInstrumentoChange([])}
             />
           )}
         </div>
-        <select
+        <MultiSelectFilter
           id="instrumentoSelect"
-          value={filters.instrumento}
-          onChange={(e) => onInstrumentoChange(e.target.value)}
-          className={selectClassName}
-        >
-          <option value="todos">Todos</option>
-          {instrumentos.map((inst) => (
-            <option key={inst} value={inst}>
-              {inst}
-            </option>
-          ))}
-        </select>
+          label="Instrumento"
+          options={instrumentoOptions}
+          selected={filters.instrumento}
+          placeholder="Todos"
+          onChange={onInstrumentoChange}
+        />
       </div>
 
       {/* Período separado: Ano obrigatório (2024..2100) + Mês opcional */}
@@ -496,7 +553,7 @@ export function ActivityFiltersSidebar({
         </p>
       </div>
 
-      {/* Executor (Áreas da ARPE) */}
+      {/* Executor (Áreas da ARPE) — múltipla escolha */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label
@@ -505,29 +562,25 @@ export function ActivityFiltersSidebar({
           >
             Executor (Áreas da ARPE)
           </label>
-          {filters.executor !== "todos" && (
+          {filters.executor.length > 0 && (
             <ClearFieldButton
               label="Executor"
-              onClick={() => onExecutorChange("todos")}
+              onClick={() => onExecutorChange([])}
             />
           )}
         </div>
-        <select
+        <MultiSelectFilter
           id="executorSelect"
-          value={filters.executor}
-          onChange={(e) => onExecutorChange(e.target.value)}
-          className={selectClassName}
-        >
-          <option value="todos">Todos</option>
-          {executores.map((exec) => (
-            <option key={exec} value={exec}>
-              {exec}
-            </option>
-          ))}
-        </select>
+          label="Executor (Áreas da ARPE)"
+          options={executorOptions}
+          selected={filters.executor}
+          placeholder="Todos"
+          searchable
+          onChange={onExecutorChange}
+        />
       </div>
 
-      {/* Status da ação */}
+      {/* Status da ação — múltipla escolha */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label
@@ -536,25 +589,49 @@ export function ActivityFiltersSidebar({
           >
             Status da ação
           </label>
-          {filters.status !== "todos" && (
+          {filters.status.length > 0 && (
             <ClearFieldButton
               label="Status da ação"
-              onClick={() => onStatusChange("todos")}
+              onClick={() => onStatusChange([])}
             />
           )}
         </div>
-        <select
+        <MultiSelectFilter
           id="statusSelect"
-          value={filters.status}
-          onChange={(e) => onStatusChange(e.target.value)}
-          className={selectClassName}
-        >
-          <option value="todos">Todos</option>
-          <option value="pending">A Iniciar</option>
-          <option value="warn">Em andamento</option>
-          <option value="ok">Concluído</option>
-          <option value="late">Atrasado</option>
-        </select>
+          label="Status da ação"
+          options={statusOptions}
+          selected={filters.status}
+          placeholder="Todos"
+          searchable={statusOptions.length > 6}
+          onChange={onStatusChange}
+        />
+      </div>
+
+      {/* Natureza — múltipla escolha */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <label
+            htmlFor="naturezaSelect"
+            className="font-display font-semibold text-[12px] text-ink-soft"
+          >
+            Natureza
+          </label>
+          {filters.natureza.length > 0 && (
+            <ClearFieldButton
+              label="Natureza"
+              onClick={() => onNaturezaChange([])}
+            />
+          )}
+        </div>
+        <MultiSelectFilter
+          id="naturezaSelect"
+          label="Natureza"
+          options={naturezaOptions}
+          selected={filters.natureza}
+          placeholder="Todas"
+          searchable={naturezaOptions.length > 6}
+          onChange={onNaturezaChange}
+        />
       </div>
 
       {/* Remoção geral */}

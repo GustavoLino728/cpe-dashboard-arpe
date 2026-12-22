@@ -6,20 +6,54 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboard } from "@/components/DashboardProvider";
 import { Lock, X } from "lucide-react";
 
+type UserRole = "admin" | "coordenador" | "servidor";
+
 interface NavItem {
   name: string;
   href: string;
   icon: string;
   disabled?: boolean;
+  allowedRoles: UserRole[];
 }
 
 const navItems: NavItem[] = [
-  { name: "Visão geral", href: "/", icon: "⌂" },
-  { name: "Atividades", href: "/atividades", icon: "▤" },
-  { name: "Responsáveis", href: "/coordenadorias", icon: "◔" },
-  { name: "Planilhas", href: "/planilhas", icon: "☰" },
-  { name: "Usuários", href: "/usuarios", icon: "♟" },
-  { name: "Contratos", href: "/contratos", icon: "§", disabled: true },
+  {
+    name: "Visão geral",
+    href: "/",
+    icon: "⌂",
+    allowedRoles: ["admin", "coordenador", "servidor"],
+  },
+  {
+    name: "Atividades",
+    href: "/atividades",
+    icon: "▤",
+    allowedRoles: ["admin", "coordenador", "servidor"],
+  },
+  {
+    name: "Responsáveis",
+    href: "/coordenadorias",
+    icon: "◔",
+    allowedRoles: ["admin", "coordenador"],
+  },
+  {
+    name: "Planilhas",
+    href: "/planilhas",
+    icon: "☰",
+    allowedRoles: ["admin", "coordenador"],
+  },
+  {
+    name: "Usuários",
+    href: "/usuarios",
+    icon: "♟",
+    allowedRoles: ["admin"],
+  },
+  {
+    name: "Contratos",
+    href: "/contratos",
+    icon: "§",
+    disabled: true,
+    allowedRoles: ["admin", "coordenador"],
+  },
 ];
 
 export function Sidebar() {
@@ -27,12 +61,10 @@ export function Sidebar() {
   const { user } = useAuth();
   const { isMobileOpen, setIsMobileOpen, isDesktopOpen } = useDashboard();
 
-  const filteredNavItems = navItems.filter((item) => {
-    if (item.href === "/usuarios") {
-      return user?.role === "admin";
-    }
-    return true;
-  });
+  const currentRole = (user?.role ?? "servidor") as UserRole;
+  const filteredNavItems = navItems.filter((item) =>
+    item.allowedRoles.includes(currentRole)
+  );
 
   return (
     <>

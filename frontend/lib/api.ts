@@ -155,23 +155,44 @@ export async function fetchAtividades(): Promise<Atividade[]> {
   );
 }
 
+function appendMultiFilterParam(
+  params: URLSearchParams,
+  key: string,
+  raw?: string | string[]
+): void {
+  if (!raw) return;
+  const list = Array.isArray(raw) ? raw : [raw];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const cleaned = item.trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (lower === "todos" || lower === "todas") continue;
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      params.append(key, cleaned);
+    }
+  }
+}
+
 function buildActivitiesFilterParams(
   query: PaginatedActivitiesQuery = {}
 ): URLSearchParams {
   const {
     search = "",
     mrae = "",
-    instrumento = "",
+    instrumento,
     mes_inicial = "",
     ano_inicial = "",
     mes_final = "",
     ano_final = "",
     periodo_ref,
-    executor = "",
-    coordenadoria = "",
+    executor,
+    coordenadoria,
     responsavel = "",
-    project = "",
-    status = "",
+    project,
+    status,
+    natureza,
     prazo = "",
     activityId = "",
   } = query;
@@ -180,8 +201,7 @@ function buildActivitiesFilterParams(
   if (activityId) params.append("activity_id", activityId);
   if (search) params.append("search", search);
   if (mrae && mrae !== "todos") params.append("mrae", mrae);
-  if (instrumento && instrumento !== "todos")
-    params.append("instrumento", instrumento);
+  appendMultiFilterParam(params, "instrumento", instrumento);
   if (ano_inicial) {
     params.append("ano_inicial", ano_inicial);
     if (mes_inicial) params.append("mes_inicial", mes_inicial);
@@ -203,14 +223,19 @@ function buildActivitiesFilterParams(
   if (periodo_ref && periodo_ref !== "ambos") {
     params.append("periodo_ref", periodo_ref);
   }
-  if (executor && executor !== "todos" && executor !== "todas") {
-    params.append("executor", executor);
-  } else if (coordenadoria && coordenadoria !== "todas") {
-    params.append("coordenadoria", coordenadoria);
+  const hasExecutor =
+    Array.isArray(executor)
+      ? executor.length > 0
+      : Boolean(executor && executor !== "todos" && executor !== "todas");
+  if (hasExecutor) {
+    appendMultiFilterParam(params, "executor", executor);
+  } else {
+    appendMultiFilterParam(params, "coordenadoria", coordenadoria);
   }
   if (responsavel) params.append("responsavel", responsavel);
-  if (project && project !== "todos") params.append("project", project);
-  if (status && status !== "todos") params.append("status_filter", status);
+  appendMultiFilterParam(params, "project", project);
+  appendMultiFilterParam(params, "status_filter", status);
+  appendMultiFilterParam(params, "natureza", natureza);
   if (prazo && prazo !== "todos") params.append("prazo", prazo);
   return params;
 }
@@ -234,6 +259,8 @@ export async function fetchPaginatedAtividades(
     mraes?: string[];
     instrumentos?: string[];
     executores?: string[];
+    statuses?: string[];
+    naturezas?: string[];
   }>(`/api/v1/projects/activities/paginated?${params.toString()}`);
 
   const fallbackKpis: ActivityKpis = {
@@ -258,6 +285,8 @@ export async function fetchPaginatedAtividades(
     mraes: res.mraes ?? [],
     instrumentos: res.instrumentos ?? [],
     executores: res.executores ?? res.coordenadorias ?? [],
+    statuses: res.statuses ?? [],
+    naturezas: res.naturezas ?? [],
   };
 }
 
