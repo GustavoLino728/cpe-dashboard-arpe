@@ -161,6 +161,7 @@ class ActivityKpisOut(BaseModel):
     atrasadas: int = 0
     em_andamento: int = 0
     a_iniciar: int = 0
+    outros_status: dict[str, int] = Field(default_factory=dict)
 
 
 class PaginatedActivitiesOut(BaseModel):
@@ -174,3 +175,5 @@ class PaginatedActivitiesOut(BaseModel):
     mraes: list[str] = Field(default_factory=list)
     instrumentos: list[str] = Field(default_factory=list)
     executores: list[str] = Field(default_factory=list)
+    statuses: list[str] = Field(default_factory=list)
+    naturezas: list[str] = Field(default_factory=list)

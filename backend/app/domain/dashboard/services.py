@@ -129,10 +129,28 @@ async def get_project_summary(db: AsyncSession, project: str) -> ProjectSummaryS
     activities = proj.activities
 
     total = len(activities)
-    concluidas = sum(1 for a in activities if a.status == "Concluído")
-    em_andamento = sum(1 for a in activities if a.status == "Em andamento")
+    concluidas = sum(
+        1 for a in activities if "conclu" in (a.status or "").lower()
+    )
+    atrasadas = sum(
+        1
+        for a in activities
+        if "conclu" not in (a.status or "").lower()
+        and "atrasad" in (a.status or "").lower()
+    )
+    em_andamento = sum(
+        1
+        for a in activities
+        if "conclu" not in (a.status or "").lower()
+        and "atrasad" not in (a.status or "").lower()
+        and "andamento" in (a.status or "").lower()
+    )
     nao_iniciadas = sum(
-        1 for a in activities if a.status not in ("Concluído", "Em andamento")
+        1
+        for a in activities
+        if not (a.status or "").strip()
+        or "iniciar" in (a.status or "").lower()
+        or "iniciado" in (a.status or "").lower()
     )
 
     percentual = round((concluidas / total) * 100, 1) if total > 0 else 0.0
@@ -140,17 +158,14 @@ async def get_project_summary(db: AsyncSession, project: str) -> ProjectSummaryS
     today = date.today()
     prazos_7 = 0
     prazos_2 = 0
-    atrasadas = 0
 
     for a in activities:
-        if a.status == "Concluído":
+        if "conclu" in (a.status or "").lower():
             continue
 
         active_deadline = a.new_date or a.deadline
         if active_deadline:
             diff = (active_deadline - today).days
-            if diff < 0:
-                atrasadas += 1
             if 0 <= diff <= 7:
                 prazos_7 += 1
             if 0 <= diff <= 2:

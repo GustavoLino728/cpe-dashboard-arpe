@@ -1,13 +1,14 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import TooManyRequestsError
 from app.database.session import get_db
-from app.dependencies import CurrentUser, SyncAuthorizedUser
+from app.dependencies import AdminUser, CurrentUser, SyncAuthorizedUser
 from app.domain.projects.activity_query import (
     ActivityQueryParams,
     query_activities_for_export,
@@ -35,7 +36,7 @@ router = APIRouter(prefix="/projects", tags=["Projects"])
 
 @router.get("/sync/status", response_model=SyncStatusOut)
 async def sync_status(
-    _: CurrentUser,
+    _: SyncAuthorizedUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Retorna o status da última sincronização e se o cooldown manual (1 min) está ativo."""
@@ -109,21 +110,22 @@ async def list_paginated_activities(
     activity_id: UUID | None = None,
     search: str | None = None,
     mrae: str | None = None,
-    instrumento: str | None = None,
+    instrumento: Annotated[list[str] | None, Query()] = None,
     mes_inicial: str | None = None,
     ano_inicial: int | None = None,
     mes_final: str | None = None,
     ano_final: int | None = None,
     periodo_ref: str | None = None,
-    executor: str | None = None,
-    coordenadoria: str | None = None,
+    executor: Annotated[list[str] | None, Query()] = None,
+    coordenadoria: Annotated[list[str] | None, Query()] = None,
     responsavel: str | None = None,
-    project: str | None = None,
-    status_filter: str | None = None,
+    project: Annotated[list[str] | None, Query()] = None,
+    status_filter: Annotated[list[str] | None, Query()] = None,
+    natureza: Annotated[list[str] | None, Query()] = None,
     prazo: int | None = None,
 ):
     """
-    Lista atividades paginadas com filtros combinaveis (MRAE, Instrumento, Periodo, Executor, Status),
+    Lista atividades paginadas com filtros combinaveis (MRAE, Instrumento, Periodo, Executor, Status, Natureza),
     busca textual full-row, 5 KPIs reativos e opcoes dinamicas de filtro.
     """
     params = ActivityQueryParams(
@@ -143,6 +145,7 @@ async def list_paginated_activities(
         responsavel=responsavel,
         project=project,
         status_filter=status_filter,
+        natureza=natureza,
         prazo=prazo,
     )
     try:
@@ -161,17 +164,18 @@ async def export_filtered_activities_excel(
     activity_id: UUID | None = None,
     search: str | None = None,
     mrae: str | None = None,
-    instrumento: str | None = None,
+    instrumento: Annotated[list[str] | None, Query()] = None,
     mes_inicial: str | None = None,
     ano_inicial: int | None = None,
     mes_final: str | None = None,
     ano_final: int | None = None,
     periodo_ref: str | None = None,
-    executor: str | None = None,
-    coordenadoria: str | None = None,
+    executor: Annotated[list[str] | None, Query()] = None,
+    coordenadoria: Annotated[list[str] | None, Query()] = None,
     responsavel: str | None = None,
-    project: str | None = None,
-    status_filter: str | None = None,
+    project: Annotated[list[str] | None, Query()] = None,
+    status_filter: Annotated[list[str] | None, Query()] = None,
+    natureza: Annotated[list[str] | None, Query()] = None,
     prazo: int | None = None,
 ):
     """
@@ -193,6 +197,7 @@ async def export_filtered_activities_excel(
         responsavel=responsavel,
         project=project,
         status_filter=status_filter,
+        natureza=natureza,
         prazo=prazo,
     )
     try:
@@ -218,11 +223,12 @@ async def export_filtered_activities_excel(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: UUID,
-    _: SyncAuthorizedUser,
+    _: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """
     Remove um projeto e todas as suas atividades associadas.
+    Restrito exclusivamente a administradores (coordenadores e servidores recebem 403).
     """
     result = await db.execute(
         select(Project).filter(Project.id == project_id)

@@ -137,9 +137,9 @@ class TestExcelExporter(unittest.TestCase):
         self.assertEqual(ws.cell(2, col_index["Mês final"]).value, "Novembro")
         self.assertEqual(ws.cell(2, col_index["Ano final"]).value, 2026)
 
-        # Prazo final 22/11/2026 < ref 18/12/2026 -> Status calculado Atrasado
+        # Status é manual na planilha: mesmo com prazo final < ref, não converte para Atrasado
         self.assertEqual(ws.cell(2, col_index["Status da ação"]).value, "Em andamento")
-        self.assertEqual(ws.cell(2, col_index["Status calculado (Painel)"]).value, "Atrasado")
+        self.assertEqual(ws.cell(2, col_index["Status calculado (Painel)"]).value, "Em andamento")
 
         # Formula injection neutralizada na coluna Observações
         self.assertEqual(ws.cell(2, col_index["Observações"]).value, "'=CMD|' /C calc'!A0")

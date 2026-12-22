@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
@@ -9,7 +10,11 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from app.domain.notifications.deadline_policy import RECIFE_TZ
-from app.domain.projects.activity_filters import classify_effective_status, fold_accents
+from app.domain.projects.activity_filters import (
+    classify_effective_status,
+    fold_accents,
+    normalize_multi_filter_values,
+)
 from app.domain.projects.concession_parser import ARPE_MAX_CYCLES
 
 if TYPE_CHECKING:
@@ -316,15 +321,20 @@ def export_activities_to_excel_bytes(
 
 
 def build_export_filename(
-    project: str | None = None,
+    project: str | Sequence[str] | None = None,
     reference_date: date | None = None,
 ) -> str:
     today_iso = (reference_date or datetime.now(RECIFE_TZ).date()).isoformat()
-    if project and project.strip().lower() not in ("", "todos", "todas"):
-        slug = "".join(
-            ch if ch.isalnum() else "_"
-            for ch in fold_accents(project.strip())
-        ).strip("_")
-        if slug:
-            return f"atividades_arpe_{slug}_{today_iso}.xlsx"
+    selected_projects = normalize_multi_filter_values(project)
+    if selected_projects:
+        slugs = [
+            "".join(
+                ch if ch.isalnum() else "_"
+                for ch in fold_accents(item.strip())
+            ).strip("_")
+            for item in selected_projects
+        ]
+        joined = "_".join(slug for slug in slugs if slug)[:60].strip("_")
+        if joined:
+            return f"atividades_arpe_{joined}_{today_iso}.xlsx"
     return f"atividades_arpe_{today_iso}.xlsx"

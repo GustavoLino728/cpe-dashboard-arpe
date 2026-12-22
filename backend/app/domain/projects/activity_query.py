@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from uuid import UUID
@@ -10,11 +11,14 @@ from app.domain.activities.models import Activity
 from app.domain.contract_links.models import ContractLink
 from app.domain.notifications.deadline_policy import RECIFE_TZ
 from app.domain.projects.activity_filters import (
+    CANONICAL_STATUS_LABELS,
     clean_executor_label,
     escape_like_term,
     fold_accents,
+    normalize_multi_filter_values,
     normalize_period_ref,
     normalize_status_filter_key,
+    parse_status_filter_tokens,
     resolve_period_bounds,
 )
 from app.domain.projects.models import Project
@@ -35,17 +39,18 @@ class ActivityQueryParams:
     activity_id: UUID | None = None
     search: str | None = None
     mrae: str | None = None
-    instrumento: str | None = None
+    instrumento: str | Sequence[str] | None = None
     mes_inicial: str | None = None
     ano_inicial: int | None = None
     mes_final: str | None = None
     ano_final: int | None = None
     periodo_ref: str | None = None
-    executor: str | None = None
-    coordenadoria: str | None = None
+    executor: str | Sequence[str] | None = None
+    coordenadoria: str | Sequence[str] | None = None
     responsavel: str | None = None
-    project: str | None = None
-    status_filter: str | None = None
+    project: str | Sequence[str] | None = None
+    status_filter: str | Sequence[str] | None = None
+    natureza: str | Sequence[str] | None = None
     prazo: int | None = None
     reference_date: date | None = None
 
@@ -67,38 +72,69 @@ def _fold_sql_column(column):
 
 def build_status_predicates(today: date):
     """
-    Retorna as 4 expressoes booleanas mutuamente exclusivas alinhadas a RN01:
-    (is_done, is_late, is_in_progress, is_to_start).
+    Retorna as 4 expressoes booleanas mutuamente exclusivas baseadas exclusivamente
+    no status preenchido manualmente na planilha (sem conversao automatica para
+    'Atrasado' por prazo vencido e sem engolir status customizados em 'A Iniciar'):
+    (effective_deadline, is_done, is_late, is_in_progress, is_to_start).
     """
+    _ = today
     effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
-    status_folded = _fold_sql_column(Activity.status)
+    status_folded = func.trim(_fold_sql_column(Activity.status))
 
     is_done = status_folded.like("%conclu%")
     is_late = and_(
         not_(is_done),
-        effective_deadline.is_not(None),
-        effective_deadline < today,
+        status_folded.like("%atrasad%"),
     )
     is_in_progress = and_(
         not_(is_done),
         not_(is_late),
-        status_folded.like("%andamento%"),
+        or_(status_folded.like("%andamento%"), status_folded.like("%em_andamento%")),
     )
-    is_to_start = and_(not_(is_done), not_(is_late), not_(is_in_progress))
+    is_to_start = and_(
+        not_(is_done),
+        not_(is_late),
+        not_(is_in_progress),
+        or_(
+            status_folded == "",
+            status_folded.like("%iniciar%"),
+            status_folded.like("%iniciado%"),
+        ),
+    )
     return effective_deadline, is_done, is_late, is_in_progress, is_to_start
+
+
+def _build_executors_match_clause(executors_raw: Sequence[str]):
+    """
+    Compara elementos de Activity.department contra um ou mais executores
+    (disjunção OR) ignorando acentos, caixa e wrapper 'ARPE (...)'.
+    """
+    targets: list[str] = []
+    seen: set[str] = set()
+    for raw in executors_raw:
+        cleaned = clean_executor_label(raw)
+        if not cleaned:
+            continue
+        folded = fold_accents(cleaned)
+        for candidate in (folded, f"arpe ({folded})"):
+            if candidate not in seen:
+                seen.add(candidate)
+                targets.append(candidate)
+
+    dept_elem = func.unnest(Activity.department).column_valued("dept_elem")
+    elem_folded = func.trim(_fold_sql_column(dept_elem))
+    if len(targets) == 2:
+        return exists(
+            select(1).where(or_(elem_folded == targets[0], elem_folded == targets[1]))
+        )
+    return exists(select(1).where(elem_folded.in_(targets)))
 
 
 def _build_executor_match_clause(executor_raw: str):
     """
     Compara elementos de Activity.department ignorando acentos e caixa (upper/lower).
     """
-    folded = fold_accents(clean_executor_label(executor_raw))
-    arpe_folded = f"arpe ({folded})"
-    dept_elem = func.unnest(Activity.department).column_valued("dept_elem")
-    elem_folded = func.trim(_fold_sql_column(dept_elem))
-    return exists(
-        select(1).where(or_(elem_folded == folded, elem_folded == arpe_folded))
-    )
+    return _build_executors_match_clause([executor_raw])
 
 
 def build_full_row_search_clause(search: str):
@@ -232,23 +268,47 @@ def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tup
             func.trim(_fold_sql_column(Activity.mrae)) == fold_accents(params.mrae.strip())
         )
 
-    if params.instrumento and params.instrumento.strip().lower() not in ("todos", "todas"):
+    instrumentos = normalize_multi_filter_values(params.instrumento)
+    if len(instrumentos) == 1:
         clauses.append(
             func.trim(_fold_sql_column(Activity.instrument))
-            == fold_accents(params.instrumento.strip())
+            == fold_accents(instrumentos[0])
         )
-
-    if params.project and params.project.strip().lower() != "todos":
+    elif len(instrumentos) > 1:
         clauses.append(
-            func.trim(_fold_sql_column(Project.name))
-            == fold_accents(params.project.strip())
+            func.trim(_fold_sql_column(Activity.instrument)).in_(
+                [fold_accents(item) for item in instrumentos]
+            )
         )
 
-    executor_value = params.executor or params.coordenadoria
-    if executor_value and executor_value.strip().lower() not in ("todos", "todas"):
-        cleaned_exec = clean_executor_label(executor_value)
-        if cleaned_exec:
-            clauses.append(_build_executor_match_clause(cleaned_exec))
+    projects = normalize_multi_filter_values(params.project)
+    if len(projects) == 1:
+        clauses.append(
+            func.trim(_fold_sql_column(Project.name)) == fold_accents(projects[0])
+        )
+    elif len(projects) > 1:
+        clauses.append(
+            func.trim(_fold_sql_column(Project.name)).in_(
+                [fold_accents(item) for item in projects]
+            )
+        )
+
+    raw_executors = (
+        *normalize_multi_filter_values(params.executor),
+        *normalize_multi_filter_values(params.coordenadoria),
+    )
+    cleaned_executors: list[str] = []
+    seen_executors: set[str] = set()
+    for exec_val in raw_executors:
+        cleaned_exec = clean_executor_label(exec_val)
+        if not cleaned_exec:
+            continue
+        folded_exec = fold_accents(cleaned_exec)
+        if folded_exec not in seen_executors:
+            seen_executors.add(folded_exec)
+            cleaned_executors.append(cleaned_exec)
+    if cleaned_executors:
+        clauses.append(_build_executors_match_clause(cleaned_executors))
 
     if params.responsavel and params.responsavel.strip():
         cleaned_resp = clean_executor_label(params.responsavel)
@@ -277,15 +337,38 @@ def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tup
     if period_clause is not None:
         clauses.append(period_clause)
 
-    status_key = normalize_status_filter_key(params.status_filter)
-    if status_key == "ok":
-        clauses.append(is_done)
-    elif status_key == "warn":
-        clauses.append(is_in_progress)
-    elif status_key == "pending":
-        clauses.append(is_to_start)
-    elif status_key == "late":
-        clauses.append(is_late)
+    status_tokens = parse_status_filter_tokens(params.status_filter)
+    status_predicate_map = {
+        "ok": is_done,
+        "warn": is_in_progress,
+        "pending": is_to_start,
+        "late": is_late,
+    }
+    status_predicates = []
+    for token_kind, token_val in status_tokens:
+        if token_kind == "canonical" and token_val in status_predicate_map:
+            status_predicates.append(status_predicate_map[token_val])
+        elif token_kind == "custom":
+            status_predicates.append(
+                func.trim(_fold_sql_column(Activity.status)) == token_val
+            )
+    if len(status_predicates) == 1:
+        clauses.append(status_predicates[0])
+    elif len(status_predicates) > 1:
+        clauses.append(or_(*status_predicates))
+
+    naturezas = normalize_multi_filter_values(params.natureza)
+    if len(naturezas) == 1:
+        clauses.append(
+            func.trim(_fold_sql_column(Activity.nature))
+            == fold_accents(naturezas[0])
+        )
+    elif len(naturezas) > 1:
+        clauses.append(
+            func.trim(_fold_sql_column(Activity.nature)).in_(
+                [fold_accents(item) for item in naturezas]
+            )
+        )
 
     if params.prazo is not None:
         prazo_final = today + timedelta(days=params.prazo)
@@ -393,19 +476,22 @@ async def query_activities_for_export(
 
 async def _load_filter_metadata(
     db: AsyncSession,
-    project: str | None = None,
-) -> tuple[list[str], list[str], list[str], list[str]]:
+    project: str | Sequence[str] | None = None,
+) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
     proj_result = await db.execute(select(Project.name).order_by(Project.name.asc()))
     projetos = [p for p in proj_result.scalars().all() if p]
 
-    has_project_scope = bool(
-        project and project.strip().lower() not in ("todos", "todas")
-    )
-    project_clause = (
-        func.trim(_fold_sql_column(Project.name)) == fold_accents(project.strip())
-        if has_project_scope and project
-        else None
-    )
+    selected_projects = normalize_multi_filter_values(project)
+    if len(selected_projects) == 1:
+        project_clause = func.trim(_fold_sql_column(Project.name)) == fold_accents(
+            selected_projects[0]
+        )
+    elif len(selected_projects) > 1:
+        project_clause = func.trim(_fold_sql_column(Project.name)).in_(
+            [fold_accents(item) for item in selected_projects]
+        )
+    else:
+        project_clause = None
 
     mrae_stmt = (
         select(func.trim(Activity.mrae))
@@ -420,11 +506,25 @@ async def _load_filter_metadata(
         .order_by(func.trim(Activity.instrument).asc())
     )
     dept_stmt = select(Activity.department).where(Activity.department.is_not(None))
+    status_stmt = (
+        select(func.trim(Activity.status))
+        .where(Activity.status.is_not(None), func.trim(Activity.status) != "")
+        .distinct()
+        .order_by(func.trim(Activity.status).asc())
+    )
+    nature_stmt = (
+        select(func.trim(Activity.nature))
+        .where(Activity.nature.is_not(None), func.trim(Activity.nature) != "")
+        .distinct()
+        .order_by(func.trim(Activity.nature).asc())
+    )
 
     if project_clause is not None:
         mrae_stmt = mrae_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
         inst_stmt = inst_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
         dept_stmt = dept_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
+        status_stmt = status_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
+        nature_stmt = nature_stmt.join(Project, Project.id == Activity.project_id).where(project_clause)
 
     mrae_result = await db.execute(mrae_stmt)
     mraes = [m for m in mrae_result.scalars().all() if m]
@@ -442,7 +542,36 @@ async def _load_filter_metadata(
             if cleaned and cleaned != "Sem Setor":
                 executores_set.add(cleaned)
 
-    return projetos, mraes, instrumentos, sorted(executores_set)
+    status_result = await db.execute(status_stmt)
+    custom_statuses: dict[str, str] = {}
+    for raw_status in status_result.scalars().all():
+        if not raw_status:
+            continue
+        trimmed = raw_status.strip()
+        if not trimmed:
+            continue
+        if normalize_status_filter_key(trimmed) is not None:
+            continue
+        folded = fold_accents(trimmed)
+        custom_statuses.setdefault(folded, trimmed)
+
+    statuses = [
+        *CANONICAL_STATUS_LABELS,
+        *sorted(custom_statuses.values(), key=fold_accents),
+    ]
+
+    nature_result = await db.execute(nature_stmt)
+    nature_map: dict[str, str] = {}
+    for raw_nature in nature_result.scalars().all():
+        if not raw_nature:
+            continue
+        trimmed = raw_nature.strip()
+        if not trimmed:
+            continue
+        nature_map.setdefault(fold_accents(trimmed), trimmed)
+    naturezas = sorted(nature_map.values(), key=fold_accents)
+
+    return projetos, mraes, instrumentos, sorted(executores_set), statuses, naturezas
 
 
 async def _load_contract_links_map(
@@ -549,22 +678,57 @@ async def query_paginated_activities(
     params: ActivityQueryParams,
 ) -> PaginatedActivitiesOut:
     """
-    Executa consulta combinada (AND) + busca full-row + calculo dos 5 KPIs reativos
-    e retorna os metadados dinamicos de filtros.
+    Executa consulta combinada (AND) + busca full-row + calculo dos KPIs reativos
+    (incluindo eventuais status customizados da planilha) e retorna os metadados
+    dinamicos de filtros.
     """
     items_stmt, kpis_stmt = build_activities_select_and_kpis_queries(params)
 
-    projetos, mraes, instrumentos, executores = await _load_filter_metadata(
-        db, project=params.project
+    projetos, mraes, instrumentos, executores, statuses, naturezas = (
+        await _load_filter_metadata(db, project=params.project)
     )
 
     kpi_row = (await db.execute(kpis_stmt)).one()
+
+    # Só dispara agregação de status customizados quando existem status além dos 4 padrões
+    outros_status: dict[str, int] = {}
+    has_custom_statuses = len(statuses) > len(CANONICAL_STATUS_LABELS)
+    if has_custom_statuses:
+        clauses, (is_done, is_late, is_in_progress, is_to_start) = (
+            build_activity_where_clauses(params)
+        )
+        custom_stmt = (
+            select(
+                func.trim(Activity.status).label("status_label"),
+                func.count().label("cnt"),
+            )
+            .select_from(Activity)
+            .join(Project, Project.id == Activity.project_id)
+            .where(
+                not_(is_done),
+                not_(is_late),
+                not_(is_in_progress),
+                not_(is_to_start),
+                Activity.status.is_not(None),
+                func.trim(Activity.status) != "",
+            )
+            .group_by(func.trim(Activity.status))
+            .order_by(func.trim(Activity.status).asc())
+        )
+        if clauses:
+            custom_stmt = custom_stmt.where(*clauses)
+        custom_rows = (await db.execute(custom_stmt)).all()
+        for label, cnt in custom_rows:
+            if label and cnt:
+                outros_status[str(label).strip()] = int(cnt)
+
     kpis = ActivityKpisOut(
         total=int(kpi_row.total or 0),
         concluidas=int(kpi_row.concluidas or 0),
         atrasadas=int(kpi_row.atrasadas or 0),
         em_andamento=int(kpi_row.em_andamento or 0),
         a_iniciar=int(kpi_row.a_iniciar or 0),
+        outros_status=outros_status,
     )
 
     rows = (await db.execute(items_stmt)).all()
@@ -585,4 +749,6 @@ async def query_paginated_activities(
         mraes=mraes,
         instrumentos=instrumentos,
         executores=executores,
+        statuses=statuses,
+        naturezas=naturezas,
     )

@@ -134,20 +134,25 @@ def normalize_mrae(val: Any) -> str | None:
 
 def normalize_concession_status(val: Any) -> str:
     """
-    Normaliza o status da ação da aba Concessão.
-    Regra RN01: valores nulos/vazios e 'A Iniciar' convergem para 'A Iniciar'.
+    Normaliza o status da ação respeitando qualquer status customizado vindo da planilha.
+    Valores vazios convergem para 'A Iniciar'; variações dos 4 status conhecidos são
+    padronizadas ('Concluído', 'Em andamento', 'Atrasado', 'A Iniciar') e qualquer
+    novo status criado na planilha é preservado integralmente.
     """
     text = clean_cell(val)
     if not text:
         return "A Iniciar"
-    lower = text.lower()
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    lower = cleaned.lower()
     if "conclu" in lower:
         return "Concluído"
     if "andamento" in lower or "em_andamento" in lower:
         return "Em andamento"
+    if "atrasad" in lower:
+        return "Atrasado"
     if "iniciar" in lower or "nao iniciado" in lower or "não iniciado" in lower:
         return "A Iniciar"
-    return text
+    return cleaned
 
 
 def _smart_title_token(token: str) -> str:
@@ -189,6 +194,14 @@ def normalize_responsible(val: Any) -> str | None:
             for part in parts
         )
     return cleaned
+
+
+def normalize_nature(val: Any) -> str | None:
+    """Padroniza espaços extras em Natureza preservando o texto regulatório original."""
+    text = clean_cell(val)
+    if not text:
+        return None
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def normalize_periodicity(val: Any) -> str | None:
@@ -301,6 +314,8 @@ def build_concession_header_map(headers: list[Any]) -> dict[str, int]:
         "grupos tematicos": "thematic_group",
         "acao": "description",
         "natureza": "nature",
+        "natureza da acao": "nature",
+        "natureza da atividade": "nature",
         "etapa previa": "prior_step",
         "prazo da etapa previa": "prior_step_deadline",
         "responsavel": "primary_responsible",
@@ -463,7 +478,7 @@ def parse_concession_sheet(rows: list[list[Any]]) -> list[dict[str, Any]]:
         clause = read_field(row, "clause")
         phase = read_field(row, "phase")
         thematic_group = read_field(row, "thematic_group")
-        nature = read_field(row, "nature")
+        nature = normalize_nature(read_field(row, "nature"))
         prior_step = read_field(row, "prior_step")
         prior_step_deadline, prior_step_deadline_text = parse_hybrid_date(
             read_field(row, "prior_step_deadline")
