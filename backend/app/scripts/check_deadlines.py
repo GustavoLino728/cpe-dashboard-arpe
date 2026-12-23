@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import date, datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,9 +55,7 @@ async def _run_deadline_check(
     }
 
     activities_result = await db.execute(
-        select(Activity).where(
-            or_(Activity.new_date.is_not(None), Activity.deadline.is_not(None))
-        )
+        select(Activity).where(Activity.deadline.is_not(None))
     )
     activities = list(activities_result.scalars().all())
     if not activities:
@@ -91,7 +89,7 @@ async def _run_deadline_check(
 
     for activity in activities:
         metrics["checked"] += 1
-        effective_deadline = activity.new_date or activity.deadline
+        effective_deadline = activity.deadline
         spec = evaluate_deadline_alert(
             description=activity.description,
             status=activity.status,

@@ -91,7 +91,7 @@ def get_activity_phase(act) -> str:
     if getattr(act, "phase", None):
         return act.phase
 
-    ref_date = act.new_date or act.deadline or act.start_date
+    ref_date = act.deadline or act.start_date
     if not ref_date:
         return "Sem Fase"
 
@@ -163,7 +163,7 @@ async def get_project_summary(db: AsyncSession, project: str) -> ProjectSummaryS
         if "conclu" in (a.status or "").lower():
             continue
 
-        active_deadline = a.new_date or a.deadline
+        active_deadline = a.deadline
         if active_deadline:
             diff = (active_deadline - today).days
             if 0 <= diff <= 7:
@@ -289,7 +289,7 @@ async def get_project_critical_activities(
         if a.status == "Concluído":
             continue
 
-        active_deadline = a.new_date or a.deadline
+        active_deadline = a.deadline
         if active_deadline:
             diff = (active_deadline - today).days
             if diff <= dias:
@@ -316,7 +316,7 @@ async def get_project_timeline(db: AsyncSession, project: str) -> list[TimelineE
 
     timeline = []
     for a in activities:
-        active_deadline = a.new_date or a.deadline
+        active_deadline = a.deadline
         phase = get_activity_phase(a)
         timeline.append(
             TimelineEventSchema(

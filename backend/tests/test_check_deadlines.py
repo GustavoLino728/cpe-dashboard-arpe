@@ -63,11 +63,11 @@ class TestCheckDeadlinesAndScheduler(unittest.IsolatedAsyncioTestCase):
             Activity(
                 id=uuid4(),
                 project_id=proj_id,
-                description="Ação 29d via new_date",
+                description="Ação 29d pelo prazo final contratual (ignora new_date)",
                 status="A Iniciar",
                 department=["DSAN"],
-                deadline=date(2027, 6, 1),
-                new_date=date(2026, 12, 29),
+                deadline=date(2026, 12, 29),
+                new_date=date(2027, 6, 1),
             ),
             Activity(
                 id=uuid4(),
