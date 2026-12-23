@@ -106,9 +106,10 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("contrato de concessao", items_compiled.params.values())
         self.assertIn("dsan", items_compiled.params.values())
         self.assertIn("activities.start_date IS NOT NULL", items_sql)
-        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", items_sql)
-        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NULL", items_sql)
-        self.assertIn("activities.start_date IS NULL OR activities.start_date <=", items_sql)
+        self.assertIn("activities.deadline IS NOT NULL", items_sql)
+        self.assertNotIn("coalesce(activities.new_date, activities.deadline)", items_sql)
+        self.assertRegex(items_sql, r"activities\.start_date IS NULL OR \(?activities\.start_date >=")
+        self.assertRegex(items_sql, r"activities\.deadline IS NULL OR \(?activities\.deadline >=")
         self.assertIn(" OR ", items_sql)
         self.assertIn("ORDER BY activities.start_date ASC NULLS LAST", items_sql)
         self.assertIn("activities.id ASC", items_sql)
@@ -118,11 +119,11 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         for alias in ("total", "concluidas", "atrasadas", "em_andamento", "a_iniciar"):
             self.assertIn(f"AS {alias}", kpis_sql)
 
-    def test_period_filter_default_blocks_deadlines_after_period_end(self):
+    def test_period_filter_default_enforces_both_bounds_strictly(self):
         stmt, _ = build_activities_select_and_kpis_queries(
             ActivityQueryParams(
-                mes_inicial="11",
-                ano_inicial=2026,
+                mes_inicial="2",
+                ano_inicial=2027,
                 mes_final="3",
                 ano_final=2027,
             )
@@ -130,17 +131,20 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         compiled = stmt.compile(dialect=postgresql.dialect())
         sql_text = str(compiled)
 
-        self.assertIn(date(2026, 11, 1), compiled.params.values())
+        self.assertIn(date(2027, 2, 1), compiled.params.values())
         self.assertIn(date(2027, 3, 31), compiled.params.values())
-        # Ramo 1: exige prazo final dentro do intervalo e início <= fim
-        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", sql_text)
-        self.assertIn("coalesce(activities.new_date, activities.deadline) <=", sql_text)
-        self.assertIn("activities.start_date IS NULL OR activities.start_date <=", sql_text)
-        # Ramo 2: fallback para start_date ocorre APENAS quando não há prazo final
+        where_and_order_sql = sql_text.split("WHERE", 1)[1]
+        self.assertNotIn("activities.new_date", where_and_order_sql)
+        # Exige ao menos uma data contratual preenchida
         self.assertIn(
-            "coalesce(activities.new_date, activities.deadline) IS NULL AND activities.start_date IS NOT NULL",
+            "activities.start_date IS NOT NULL OR activities.deadline IS NOT NULL",
             sql_text,
         )
+        # Toda data contratual existente deve respeitar [Início..Fim] nas duas pontas
+        self.assertRegex(sql_text, r"activities\.start_date IS NULL OR \(?activities\.start_date >=")
+        self.assertIn("activities.start_date <=", sql_text)
+        self.assertRegex(sql_text, r"activities\.deadline IS NULL OR \(?activities\.deadline >=")
+        self.assertIn("activities.deadline <=", sql_text)
 
     def test_period_ref_modes_compile_distinct_sql_predicates(self):
         final_stmt, _ = build_activities_select_and_kpis_queries(
@@ -154,8 +158,8 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         )
         final_sql = str(final_stmt.compile(dialect=postgresql.dialect()))
         self.assertNotIn("activities.start_date >=", final_sql)
-        self.assertIn("coalesce(activities.new_date, activities.deadline) >=", final_sql)
-        self.assertIn("coalesce(activities.new_date, activities.deadline) <=", final_sql)
+        self.assertIn("activities.deadline >=", final_sql)
+        self.assertIn("activities.deadline <=", final_sql)
 
         inicial_stmt, _ = build_activities_select_and_kpis_queries(
             ActivityQueryParams(
@@ -399,7 +403,7 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("%atrasad%", flat_params)
         self.assertIn("por demanda", flat_params)
         self.assertIn("vigencia do contrato", flat_params)
-        self.assertNotIn("coalesce(activities.new_date, activities.deadline) <", sql_text)
+        self.assertNotIn("activities.deadline <", sql_text)
         # Status múltiplos combinados com OR
         self.assertIn(" OR ", sql_text)
         # KPIs recebem os mesmos filtros
@@ -448,6 +452,78 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
             response.headers.get("content-disposition", ""),
         )
         self.assertTrue(response.body.startswith(b"PK"))
+
+    def test_server_side_sorting_compiles_extremes_nulls_last_and_status_rank(self):
+        # Prazo Final Contratual DESC (mais recente -> mais antiga, nulos no final)
+        desc_stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(sort_by="data_fim", sort_dir="desc")
+        )
+        desc_sql = str(desc_stmt.compile(dialect=postgresql.dialect()))
+        self.assertIn(
+            "ORDER BY activities.deadline DESC NULLS LAST, activities.start_date DESC NULLS LAST",
+            desc_sql,
+        )
+
+        # Prazo Final Contratual ASC (mais antiga -> mais recente, nulos no final)
+        asc_stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(sort_by="data_fim", sort_dir="asc")
+        )
+        asc_sql = str(asc_stmt.compile(dialect=postgresql.dialect()))
+        self.assertIn(
+            "ORDER BY activities.deadline ASC NULLS LAST, activities.start_date ASC NULLS LAST",
+            asc_sql,
+        )
+
+        # Status DESC (Concluído=4 -> Em andamento=3 -> Custom=2 -> Atrasado=1 -> A Iniciar=0)
+        status_stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(sort_by="status", sort_dir="desc")
+        )
+        status_sql = str(status_stmt.compile(dialect=postgresql.dialect()))
+        order_part = status_sql.split("ORDER BY", 1)[1]
+        self.assertIn("CASE WHEN", order_part)
+        self.assertIn("DESC NULLS LAST", order_part)
+
+        # Todas as 14 colunas suportadas compilam em ambas as direções (incluindo exportação)
+        for field in (
+            "projeto",
+            "mrae",
+            "instrument",
+            "atividade",
+            "responsavel",
+            "data_inicio",
+            "data_fim",
+            "status",
+            "nature",
+            "sei_number",
+            "object_summary",
+            "arpe_entry_date",
+            "arpe_final_date",
+            "sei_2",
+        ):
+            for direction in ("asc", "desc"):
+                stmt = build_activities_export_query(
+                    ActivityQueryParams(sort_by=field, sort_dir=direction)
+                )
+                compiled = str(stmt.compile(dialect=postgresql.dialect()))
+                self.assertIn("ORDER BY", compiled)
+                self.assertIn("NULLS LAST", compiled.split("ORDER BY", 1)[1])
+
+    async def test_list_paginated_activities_rejects_invalid_sort_with_400(self):
+        db = AsyncMock()
+        with self.assertRaises(HTTPException) as bad_field:
+            await projects_router.list_paginated_activities(
+                db=db,
+                sort_by="coluna_inexistente",
+            )
+        self.assertEqual(bad_field.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as bad_dir:
+            await projects_router.list_paginated_activities(
+                db=db,
+                sort_by="data_fim",
+                sort_dir="aleatorio",
+            )
+        self.assertEqual(bad_dir.exception.status_code, 400)
 
 
 if __name__ == "__main__":

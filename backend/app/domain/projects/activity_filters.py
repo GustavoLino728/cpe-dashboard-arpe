@@ -7,6 +7,47 @@ from datetime import date
 MIN_FILTER_YEAR = 2024
 MAX_FILTER_YEAR = 2100
 VALID_PERIOD_REFS = ("ambos", "final", "inicial")
+VALID_SORT_DIRECTIONS = ("asc", "desc")
+
+_SORT_FIELD_ALIASES: dict[str, str] = {
+    "projeto": "projeto",
+    "project": "projeto",
+    "tabela": "projeto",
+    "mrae": "mrae",
+    "instrument": "instrument",
+    "instrumento": "instrument",
+    "atividade": "atividade",
+    "acao": "atividade",
+    "description": "atividade",
+    "responsavel": "responsavel",
+    "executor": "responsavel",
+    "data_inicio": "data_inicio",
+    "start_date": "data_inicio",
+    "prazo_inicial": "data_inicio",
+    "data_fim": "data_fim",
+    "deadline": "data_fim",
+    "prazo_final": "data_fim",
+    "status": "status",
+    "nature": "nature",
+    "natureza": "nature",
+    "sei_number": "sei_number",
+    "sei": "sei_number",
+    "object_summary": "object_summary",
+    "resumo_objeto": "object_summary",
+    "arpe_entry_date": "arpe_entry_date",
+    "arpe_final_date": "arpe_final_date",
+    "sei_2": "sei_2",
+}
+
+DEFAULT_DESC_SORT_FIELDS: frozenset[str] = frozenset(
+    {
+        "data_inicio",
+        "data_fim",
+        "arpe_entry_date",
+        "arpe_final_date",
+        "status",
+    }
+)
 
 _ISO_MONTH_RE = re.compile(r"^(\d{4})-(\d{1,2})$")
 _BR_MONTH_RE = re.compile(r"^(\d{1,2})/(\d{4})$")
@@ -279,8 +320,9 @@ def classify_effective_status(
 def normalize_period_ref(period_ref: str | None) -> str:
     """
     Normaliza a referência temporal do filtro de período:
-    - 'ambos' (padrão): respeita estritamente os limites sem vazar prazos posteriores
-      ao Fim (usa Prazo Final quando preenchido, ou Prazo Inicial quando sem Prazo Final);
+    - 'ambos' (padrão): contenção estrita nas duas pontas quando Início e Fim são
+      informados (toda data existente deve cair em [Início..Fim]); com apenas Início
+      filtra Prazo Inicial >= Início; com apenas Fim filtra Prazo Final <= Fim;
     - 'final': somente atividades cujo Prazo Final (vencimento) caia no período;
     - 'inicial': somente atividades cujo Prazo Inicial caia no período.
     """
@@ -312,13 +354,11 @@ def matches_period_scope(
     period_ref: str | None = "ambos",
 ) -> bool:
     """
-    RN04 — Regra de filtro por período alinhada à gestão contratual (sem vazamento após Fim):
+    RN04 — Regra definitiva de filtro por período (fidelidade estrita nas duas pontas):
     - 'ambos' (padrão):
-      * Com Início e Fim:
-        - Se a atividade tem Prazo Final: Prazo Final dentro de [Início..Fim] e
-          Prazo Inicial (quando existir) <= Fim (nunca exibe prazos posteriores ao Fim);
-        - Se a atividade NÃO tem Prazo Final (ex.: 'Não se aplica'):
-          Prazo Inicial dentro de [Início..Fim];
+      * Com Início e Fim: exige ao menos uma data preenchida e que TODA data existente
+        (Prazo Inicial e/ou Prazo Final) esteja dentro de [Início..Fim] — nunca exibe
+        atividades iniciadas antes de Início nem encerradas após Fim;
       * Apenas Início: Prazo Inicial >= Início (independente do Prazo Final);
       * Apenas Fim: Prazo Final <= Fim e Prazo Inicial (quando existir) <= Fim.
     - 'final': exige Prazo Final dentro de [Início..Fim] (respeitando limites abertos).
@@ -345,16 +385,48 @@ def matches_period_scope(
 
     # ref == "ambos"
     if period_start is not None and period_end is not None:
-        if effective_deadline is not None:
-            if start_date is not None and start_date > period_end:
-                return False
-            return _in_range(effective_deadline)
-        return _in_range(start_date)
+        if start_date is None and effective_deadline is None:
+            return False
+        if start_date is not None and not _in_range(start_date):
+            return False
+        if effective_deadline is not None and not _in_range(effective_deadline):
+            return False
+        return True
     if period_start is not None:
         return start_date is not None and start_date >= period_start
     if effective_deadline is None or effective_deadline > period_end:
         return False
     return start_date is None or start_date <= period_end
+
+
+def normalize_sort_params(
+    sort_by: str | None,
+    sort_dir: str | None = None,
+) -> tuple[str | None, str]:
+    """
+    Valida e normaliza parâmetros de ordenação server-side via whitelist estrita:
+    - Retorna (campo_canônico | None, 'asc' | 'desc').
+    - Para datas e status, o padrão sem sort_dir explícito é 'desc' (mais recente -> mais antigo;
+      Concluído -> A Iniciar). Para textos, o padrão é 'asc' (A -> Z).
+    """
+    if not sort_by or not sort_by.strip():
+        return None, "asc"
+
+    cleaned_field = fold_accents(sort_by.strip()).replace("-", "_").replace(" ", "_")
+    canonical_field = _SORT_FIELD_ALIASES.get(cleaned_field)
+    if canonical_field is None:
+        raise ValueError(f"Campo de ordenação inválido: '{sort_by}'.")
+
+    if not sort_dir or not sort_dir.strip():
+        default_dir = "desc" if canonical_field in DEFAULT_DESC_SORT_FIELDS else "asc"
+        return canonical_field, default_dir
+
+    cleaned_dir = sort_dir.strip().lower()
+    if cleaned_dir not in VALID_SORT_DIRECTIONS:
+        raise ValueError(
+            f"Direção de ordenação inválida: '{sort_dir}'. Use 'asc' ou 'desc'."
+        )
+    return canonical_field, cleaned_dir
 
 
 def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, cast, exists, func, literal, not_, or_, select
+from sqlalchemy import Date, Text, and_, case, cast, exists, func, literal, not_, or_, select
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from app.domain.projects.activity_filters import (
     fold_accents,
     normalize_multi_filter_values,
     normalize_period_ref,
+    normalize_sort_params,
     normalize_status_filter_key,
     parse_status_filter_tokens,
     resolve_period_bounds,
@@ -52,6 +53,8 @@ class ActivityQueryParams:
     status_filter: str | Sequence[str] | None = None
     natureza: str | Sequence[str] | None = None
     prazo: int | None = None
+    sort_by: str | None = None
+    sort_dir: str | None = None
     reference_date: date | None = None
 
 
@@ -75,10 +78,10 @@ def build_status_predicates(today: date):
     Retorna as 4 expressoes booleanas mutuamente exclusivas baseadas exclusivamente
     no status preenchido manualmente na planilha (sem conversao automatica para
     'Atrasado' por prazo vencido e sem engolir status customizados em 'A Iniciar'):
-    (effective_deadline, is_done, is_late, is_in_progress, is_to_start).
+    (contractual_deadline, is_done, is_late, is_in_progress, is_to_start).
     """
     _ = today
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+    effective_deadline = Activity.deadline
     status_folded = func.trim(_fold_sql_column(Activity.status))
 
     is_done = status_folded.like("%conclu%")
@@ -218,9 +221,9 @@ def build_period_filter_clause(
     """
     Traduz RN04 para predicado SQLAlchemy (espelhando matches_period_scope):
     - 'ambos' (padrão):
-      * Início e Fim informados:
-        - Com Prazo Final: effective_deadline em [Início..Fim] e (start_date IS NULL ou start_date <= Fim);
-        - Sem Prazo Final (ex.: 'Não se aplica'): start_date em [Início..Fim];
+      * Início e Fim informados: contenção estrita nas duas pontas — exige ao menos
+        uma data preenchida e que toda data existente (start_date e/ou effective_deadline)
+        caia dentro de [Início..Fim];
       * Apenas Início informado: start_date >= Início (independente do Prazo Final);
       * Apenas Fim informado: effective_deadline <= Fim e (start_date IS NULL ou start_date <= Fim).
     - 'final': effective_deadline em [Início..Fim].
@@ -238,18 +241,21 @@ def build_period_filter_clause(
 
     # ref == "ambos"
     if period_start is not None and period_end is not None:
-        return or_(
-            and_(
-                effective_deadline.is_not(None),
-                effective_deadline >= period_start,
-                effective_deadline <= period_end,
-                or_(Activity.start_date.is_(None), Activity.start_date <= period_end),
+        return and_(
+            or_(Activity.start_date.is_not(None), effective_deadline.is_not(None)),
+            or_(
+                Activity.start_date.is_(None),
+                and_(
+                    Activity.start_date >= period_start,
+                    Activity.start_date <= period_end,
+                ),
             ),
-            and_(
+            or_(
                 effective_deadline.is_(None),
-                Activity.start_date.is_not(None),
-                Activity.start_date >= period_start,
-                Activity.start_date <= period_end,
+                and_(
+                    effective_deadline >= period_start,
+                    effective_deadline <= period_end,
+                ),
             ),
         )
     if period_start is not None:
@@ -400,13 +406,172 @@ def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tup
     return clauses, (is_done, is_late, is_in_progress, is_to_start)
 
 
+def _safe_arpe_cycles_array_expr():
+    """Garante um JSONB array válido mesmo quando arpe_ciclos é SQL NULL ou JSONB 'null'."""
+    return case(
+        (func.jsonb_typeof(Activity.arpe_ciclos) == "array", Activity.arpe_ciclos),
+        else_=cast(literal("[]"), JSONB),
+    )
+
+
+def _latest_arpe_cycle_date_expr(json_key: str, fallback_column):
+    """
+    Retorna expressão SQL escalar com a maior data ISO válida entre os ciclos ARPE (1–5),
+    com fallback para a coluna legada correspondente (ciclo 1).
+    """
+    cycle_elem = func.jsonb_array_elements(_safe_arpe_cycles_array_expr()).table_valued(
+        "value"
+    )
+    raw_val = cycle_elem.c.value.op("->>")(json_key)
+    subq = (
+        select(func.max(cast(raw_val, Date)))
+        .select_from(cycle_elem)
+        .where(raw_val.op("~")(r"^\d{4}-\d{2}-\d{2}$"))
+        .scalar_subquery()
+    )
+    return func.coalesce(subq, fallback_column)
+
+
+def _latest_arpe_cycle_sei_expr():
+    """
+    Retorna o SEI preenchido do ciclo ARPE mais recente (maior número de ciclo 1–5),
+    com fallback para Activity.sei_2.
+    """
+    cycle_elem = func.jsonb_array_elements(_safe_arpe_cycles_array_expr()).table_valued(
+        "value"
+    )
+    raw_sei = func.nullif(func.trim(cycle_elem.c.value.op("->>")("sei")), "")
+    cycle_num = cast(cycle_elem.c.value.op("->>")("ciclo"), Text)
+    subq = (
+        select(raw_sei)
+        .select_from(cycle_elem)
+        .where(raw_sei.is_not(None))
+        .order_by(cycle_num.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.nullif(func.trim(_fold_sql_column(func.coalesce(subq, Activity.sei_2))), "")
+
+
+def _build_activity_order_by_clauses(
+    params: ActivityQueryParams,
+    status_predicates: tuple,
+) -> tuple:
+    """
+    Constrói a ordenação server-side determinística sobre todo o recorte filtrado:
+    - NULLS LAST em ambas as direções (asc/desc) para que vazios nunca ocupem as extremidades;
+    - Datas: mais recente -> mais antiga (desc) ou mais antiga -> mais recente (asc);
+    - Status: progressão real (Concluído -> Em andamento -> Outros -> Atrasado -> A Iniciar em desc,
+      e inverso em asc);
+    - Textos: ordenação normalizada sem acentos/caixa, vazios sempre no final.
+    """
+    is_done, is_late, is_in_progress, is_to_start = status_predicates
+    effective_deadline = Activity.deadline
+    default_tie_breakers = (
+        Activity.start_date.asc().nulls_last(),
+        effective_deadline.asc().nulls_last(),
+        Project.name.asc(),
+        Activity.mrae.asc().nulls_last(),
+        Activity.step_number.asc().nulls_last(),
+        Activity.created_at.asc(),
+        Activity.id.asc(),
+    )
+
+    canonical_field, direction = normalize_sort_params(params.sort_by, params.sort_dir)
+    if canonical_field is None:
+        return default_tie_breakers
+
+    def _ordered(expr):
+        return (
+            expr.desc().nulls_last()
+            if direction == "desc"
+            else expr.asc().nulls_last()
+        )
+
+    def _clean_text(column):
+        return func.nullif(func.trim(_fold_sql_column(column)), "")
+
+    if canonical_field == "projeto":
+        primary = (_ordered(_clean_text(Project.name)),)
+    elif canonical_field == "mrae":
+        primary = (_ordered(_clean_text(Activity.mrae)),)
+    elif canonical_field == "instrument":
+        primary = (_ordered(_clean_text(func.coalesce(Activity.instrument, Activity.contract))),)
+    elif canonical_field == "atividade":
+        primary = (_ordered(_clean_text(Activity.description)),)
+    elif canonical_field == "responsavel":
+        normalized_exec = func.nullif(
+            func.trim(
+                func.regexp_replace(
+                    _fold_sql_column(func.array_to_string(Activity.department, ", ")),
+                    r"arpe\s*\(([^)]+)\)",
+                    r"\1",
+                    "g",
+                )
+            ),
+            "",
+        )
+        exec_expr = case(
+            (
+                or_(
+                    Activity.department.is_(None),
+                    func.cardinality(Activity.department) == 0,
+                    normalized_exec == "sem setor",
+                ),
+                None,
+            ),
+            else_=normalized_exec,
+        )
+        primary = (_ordered(exec_expr),)
+    elif canonical_field == "data_inicio":
+        primary = (
+            _ordered(Activity.start_date),
+            _ordered(effective_deadline),
+        )
+    elif canonical_field == "data_fim":
+        primary = (
+            _ordered(effective_deadline),
+            _ordered(Activity.start_date),
+        )
+    elif canonical_field == "status":
+        # Progressão nas extremidades:
+        # desc -> Concluído (4) -> Em andamento (3) -> Customizados (2) -> Atrasado (1) -> A Iniciar (0)
+        # asc  -> A Iniciar (0) -> Atrasado (1) -> Customizados (2) -> Em andamento (3) -> Concluído (4)
+        status_rank = case(
+            (is_done, 4),
+            (is_in_progress, 3),
+            (is_late, 1),
+            (is_to_start, 0),
+            else_=2,
+        )
+        primary = (
+            _ordered(status_rank),
+            _ordered(_clean_text(Activity.status)),
+        )
+    elif canonical_field == "nature":
+        primary = (_ordered(_clean_text(Activity.nature)),)
+    elif canonical_field == "sei_number":
+        primary = (_ordered(_clean_text(Activity.sei_number)),)
+    elif canonical_field == "object_summary":
+        primary = (_ordered(_clean_text(Activity.object_summary)),)
+    elif canonical_field == "arpe_entry_date":
+        primary = (_ordered(_latest_arpe_cycle_date_expr("data_entrada", Activity.arpe_entry_date)),)
+    elif canonical_field == "arpe_final_date":
+        primary = (_ordered(_latest_arpe_cycle_date_expr("data_final", Activity.arpe_final_date)),)
+    elif canonical_field == "sei_2":
+        primary = (_ordered(_latest_arpe_cycle_sei_expr()),)
+    else:
+        return default_tie_breakers
+
+    return (*primary, *default_tie_breakers)
+
+
 def build_activities_select_and_kpis_queries(params: ActivityQueryParams):
     """
     Constroi as queries SQLAlchemy para: (items_stmt, kpis_stmt).
     """
-    clauses, (is_done, is_late, is_in_progress, is_to_start) = build_activity_where_clauses(
-        params
-    )
+    clauses, status_predicates = build_activity_where_clauses(params)
+    is_done, is_late, is_in_progress, is_to_start = status_predicates
 
     items_stmt = (
         select(Activity, Project.name.label("project_name"))
@@ -435,30 +600,17 @@ def build_activities_select_and_kpis_queries(params: ActivityQueryParams):
     safe_limit = max(1, min(params.limit, 500))
     offset = (safe_page - 1) * safe_limit
 
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
-    items_stmt = (
-        items_stmt.order_by(
-            Activity.start_date.asc().nulls_last(),
-            effective_deadline.asc().nulls_last(),
-            Project.name.asc(),
-            Activity.mrae.asc().nulls_last(),
-            Activity.step_number.asc().nulls_last(),
-            Activity.created_at.asc(),
-            Activity.id.asc(),
-        )
-        .limit(safe_limit)
-        .offset(offset)
-    )
+    order_clauses = _build_activity_order_by_clauses(params, status_predicates)
+    items_stmt = items_stmt.order_by(*order_clauses).limit(safe_limit).offset(offset)
     return items_stmt, kpis_stmt
 
 
 def build_activities_export_query(params: ActivityQueryParams):
     """
     Constrói a query SQLAlchemy para exportação completa do recorte filtrado
-    (mesmos filtros combinados e mesma ordenação cronológica, sem paginação).
+    (mesmos filtros combinados e mesma ordenação selecionada na tabela, sem paginação).
     """
-    clauses, _ = build_activity_where_clauses(params)
-    effective_deadline = func.coalesce(Activity.new_date, Activity.deadline)
+    clauses, status_predicates = build_activity_where_clauses(params)
 
     export_stmt = (
         select(Activity, Project.name.label("project_name"))
@@ -468,15 +620,8 @@ def build_activities_export_query(params: ActivityQueryParams):
     if clauses:
         export_stmt = export_stmt.where(*clauses)
 
-    export_stmt = export_stmt.order_by(
-        Activity.start_date.asc().nulls_last(),
-        effective_deadline.asc().nulls_last(),
-        Project.name.asc(),
-        Activity.mrae.asc().nulls_last(),
-        Activity.step_number.asc().nulls_last(),
-        Activity.created_at.asc(),
-        Activity.id.asc(),
-    )
+    order_clauses = _build_activity_order_by_clauses(params, status_predicates)
+    export_stmt = export_stmt.order_by(*order_clauses)
     return export_stmt
 
 
