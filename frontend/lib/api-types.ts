@@ -227,6 +227,24 @@ export interface PaginatedAtividades {
 
 export type PeriodRefType = "ambos" | "final" | "inicial";
 
+export type ActivitySortField =
+  | "projeto"
+  | "mrae"
+  | "instrument"
+  | "atividade"
+  | "sei_number"
+  | "sei_2"
+  | "object_summary"
+  | "responsavel"
+  | "data_inicio"
+  | "data_fim"
+  | "arpe_entry_date"
+  | "arpe_final_date"
+  | "status"
+  | "nature";
+
+export type ActivitySortDirection = "asc" | "desc";
+
 export interface PaginatedActivitiesQuery {
   page?: number;
   limit?: number;
@@ -245,6 +263,8 @@ export interface PaginatedActivitiesQuery {
   status?: string | string[];
   natureza?: string | string[];
   prazo?: string;
+  sort_by?: ActivitySortField | "";
+  sort_dir?: ActivitySortDirection | "";
   activityId?: string;
 }
 
