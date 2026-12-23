@@ -48,8 +48,8 @@ async def sync_google_sheets(
     _: SyncAuthorizedUser,
 ):
     """
-    Sincroniza a aba 'Concessão' via Google Sheets API (Service Account ou API Key).
-    Restrito a admin/coordenador e protegido por cooldown manual de 1 minuto.
+    Sincroniza as abas oficiais ('Concessão', 'Água' e 'Extra - contratuais') via Google Sheets API
+    (Service Account ou API Key). Restrito a admin/coordenador e protegido por cooldown manual de 1 minuto.
     """
     try:
         saved_projects = await sync_projects_from_google_sheets(triggered_by="manual")

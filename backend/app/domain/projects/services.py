@@ -17,6 +17,7 @@ from app.domain.projects.google_sheets_client import (
     GoogleSheetsClient,
     SheetReaderPort,
     extract_spreadsheet_id,
+    normalize_sheet_title,
 )
 from app.domain.projects.models import Project, SyncLog
 
@@ -25,7 +26,15 @@ logger = logging.getLogger("Gestão de Projetos")
 MANUAL_SYNC_COOLDOWN_SECONDS = 60
 TARGET_CONCESSION_SHEET = "Concessão"
 TARGET_WATER_SHEET = "Água"
-TARGET_SYNC_SHEETS: tuple[str, ...] = (TARGET_CONCESSION_SHEET, TARGET_WATER_SHEET)
+TARGET_EXTRA_CONTRACTUAL_SHEET = "Extra - contratuais"
+TARGET_SYNC_SHEETS: tuple[str, ...] = (
+    TARGET_CONCESSION_SHEET,
+    TARGET_WATER_SHEET,
+    TARGET_EXTRA_CONTRACTUAL_SHEET,
+)
+OPTIONAL_EMPTY_SYNC_SHEETS: frozenset[str] = frozenset(
+    {normalize_sheet_title(TARGET_EXTRA_CONTRACTUAL_SHEET)}
+)
 
 _sync_lock = asyncio.Lock()
 
@@ -45,7 +54,7 @@ def fetch_google_sheets_data(
     target_sheet_name: str | None = None,
     target_sheet_names: tuple[str, ...] | list[str] | None = None,
 ) -> list[dict]:
-    """Lê as abas configuradas ('Concessão' e 'Água') no Google Sheets e converte via parser de domínio."""
+    """Lê as abas configuradas ('Concessão', 'Água' e 'Extra - contratuais') no Google Sheets e converte via parser de domínio."""
     sheet_client = client or build_google_sheets_client()
     if target_sheet_names is not None:
         sheets_to_read = tuple(target_sheet_names)
@@ -59,6 +68,15 @@ def fetch_google_sheets_data(
         sheet_title, rows = sheet_client.read_sheet_rows(spreadsheet_id, sheet_name)
         activities = parse_concession_sheet(rows)
         if not activities:
+            if (
+                len(sheets_to_read) > 1
+                and normalize_sheet_title(sheet_name) in OPTIONAL_EMPTY_SYNC_SHEETS
+            ):
+                logger.warning(
+                    "⚠️  Aba '%s' está vazia; ignorando sem interromper as demais abas.",
+                    sheet_title,
+                )
+                continue
             raise ValueError(
                 f"Nenhuma atividade válida foi extraída da aba '{sheet_title}'."
             )
@@ -378,7 +396,7 @@ async def sync_projects_from_google_sheets(
 async def scheduled_google_sheets_sync_job() -> int:
     """
     Job agendado (07:00 às 13:00, de hora em hora, fuso Recife) para sincronizar
-    automaticamente as abas Concessão e Água para todos os usuários da CPE.
+    automaticamente as abas Concessão, Água e Extra - contratuais para todos os usuários da CPE.
     Captura falhas sem derrubar o agendador e registra o resultado em SyncLog.
     """
     if not settings.google_sheet_url or not settings.google_sheet_url.strip():
