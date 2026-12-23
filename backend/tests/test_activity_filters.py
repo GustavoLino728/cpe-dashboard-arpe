@@ -174,8 +174,9 @@ class TestActivityFiltersDomain(unittest.TestCase):
             matches_period_scope(date(2026, 4, 2), date(2061, 4, 2), dec_start, end_2027)
         )
 
-        # Atividade iniciada em Nov/2027 com fim em 2032 aparece em 'ambos' e 'inicial', não em 'final'
-        self.assertTrue(
+        # Atividade iniciada em Nov/2027 com fim em 2032 NÃO pode vazar em 'ambos' nem 'final'
+        # (só entra quando a referência explícita for 'inicial')
+        self.assertFalse(
             matches_period_scope(date(2027, 11, 23), date(2032, 11, 23), dec_start, end_2027)
         )
         self.assertTrue(
@@ -189,14 +190,65 @@ class TestActivityFiltersDomain(unittest.TestCase):
             )
         )
 
-        # Em Dez/2026..Dez/2026, atividade 01/12/2026..05/01/2027 entra em 'ambos'/'inicial', mas sai em 'final'
-        self.assertTrue(
+        # Em Dez/2026..Dez/2026, atividade 01/12/2026..05/01/2027 NÃO vaza em 'ambos'/'final'
+        # (só aparece em 'inicial')
+        self.assertFalse(
             matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end)
+        )
+        self.assertTrue(
+            matches_period_scope(
+                date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end, "inicial"
+            )
         )
         self.assertFalse(
             matches_period_scope(
                 date(2026, 12, 1), date(2027, 1, 5), dec_start, dec_end, "final"
             )
+        )
+
+        # Regressão reportada: Nov/2026..Mar/2027 jamais deve exibir atividades após Mar/2027
+        nov_2026_start = date(2026, 11, 1)
+        mar_2027_end = date(2027, 3, 31)
+        # Inicia em Nov/2026 ou Jan/2027, mas termina após Mar/2027 -> DEVE ser excluída
+        self.assertFalse(
+            matches_period_scope(date(2026, 11, 23), date(2027, 11, 23), nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2027, 1, 15), date(2027, 6, 15), nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2026, 11, 23), date(2032, 11, 23), nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2027, 4, 1), date(2027, 5, 1), nov_2026_start, mar_2027_end)
+        )
+        # Datas inconsistentes/invertidas (início após Mar/2027) -> excluída
+        self.assertFalse(
+            matches_period_scope(date(2027, 5, 1), date(2027, 2, 15), nov_2026_start, mar_2027_end)
+        )
+        # Ambos dentro ou vencendo dentro do período -> exibidas
+        self.assertTrue(
+            matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), nov_2026_start, mar_2027_end)
+        )
+        self.assertTrue(
+            matches_period_scope(date(2026, 4, 2), date(2027, 2, 15), nov_2026_start, mar_2027_end)
+        )
+        # Sem Prazo Final ('Não se aplica'): usa Prazo Inicial dentro de [Nov/2026..Mar/2027]
+        self.assertTrue(
+            matches_period_scope(date(2026, 11, 23), None, nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2026, 4, 2), None, nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2027, 4, 1), None, nov_2026_start, mar_2027_end)
+        )
+        # Sem Prazo Inicial ('Não se aplica'): usa Prazo Final dentro de [Nov/2026..Mar/2027]
+        self.assertTrue(
+            matches_period_scope(None, date(2026, 11, 23), nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(None, date(2027, 4, 1), nov_2026_start, mar_2027_end)
         )
 
         # Apenas period_start informado ('ambos'): start >= period_start (independente do fim)
@@ -206,11 +258,12 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertFalse(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), dec_start, None))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), date(2026, 11, 30), dec_start, None))
 
-        # Apenas period_end informado ('ambos'): exige effective_deadline <= period_end
+        # Apenas period_end informado ('ambos'): exige effective_deadline <= period_end e start <= period_end
         self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), None, dec_end))
         self.assertTrue(matches_period_scope(None, date(2026, 12, 20), None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), None, None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), None, dec_end))
+        self.assertFalse(matches_period_scope(date(2027, 5, 1), date(2026, 12, 20), None, dec_end))
 
     def test_normalize_multi_filter_values_and_status_keys(self):
         self.assertEqual(normalize_multi_filter_values(None), ())

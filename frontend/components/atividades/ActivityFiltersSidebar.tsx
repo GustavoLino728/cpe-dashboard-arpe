@@ -549,7 +549,7 @@ export function ActivityFiltersSidebar({
         )}
 
         <p className="text-[11px] leading-snug text-ink-soft/80">
-          Informe o ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}); o mês é opcional.
+          Informe o ano ({MIN_FILTER_YEAR}–{MAX_FILTER_YEAR}); o mês é opcional. Com início e fim, limita ao Prazo Final dentro do intervalo (ou Prazo Inicial quando não há prazo final).
         </p>
       </div>
 

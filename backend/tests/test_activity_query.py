@@ -107,6 +107,8 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dsan", items_compiled.params.values())
         self.assertIn("activities.start_date IS NOT NULL", items_sql)
         self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", items_sql)
+        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NULL", items_sql)
+        self.assertIn("activities.start_date IS NULL OR activities.start_date <=", items_sql)
         self.assertIn(" OR ", items_sql)
         self.assertIn("ORDER BY activities.start_date ASC NULLS LAST", items_sql)
         self.assertIn("activities.id ASC", items_sql)
@@ -115,6 +117,30 @@ class TestActivityQueryAndRouter(unittest.IsolatedAsyncioTestCase):
 
         for alias in ("total", "concluidas", "atrasadas", "em_andamento", "a_iniciar"):
             self.assertIn(f"AS {alias}", kpis_sql)
+
+    def test_period_filter_default_blocks_deadlines_after_period_end(self):
+        stmt, _ = build_activities_select_and_kpis_queries(
+            ActivityQueryParams(
+                mes_inicial="11",
+                ano_inicial=2026,
+                mes_final="3",
+                ano_final=2027,
+            )
+        )
+        compiled = stmt.compile(dialect=postgresql.dialect())
+        sql_text = str(compiled)
+
+        self.assertIn(date(2026, 11, 1), compiled.params.values())
+        self.assertIn(date(2027, 3, 31), compiled.params.values())
+        # Ramo 1: exige prazo final dentro do intervalo e início <= fim
+        self.assertIn("coalesce(activities.new_date, activities.deadline) IS NOT NULL", sql_text)
+        self.assertIn("coalesce(activities.new_date, activities.deadline) <=", sql_text)
+        self.assertIn("activities.start_date IS NULL OR activities.start_date <=", sql_text)
+        # Ramo 2: fallback para start_date ocorre APENAS quando não há prazo final
+        self.assertIn(
+            "coalesce(activities.new_date, activities.deadline) IS NULL AND activities.start_date IS NOT NULL",
+            sql_text,
+        )
 
     def test_period_ref_modes_compile_distinct_sql_predicates(self):
         final_stmt, _ = build_activities_select_and_kpis_queries(

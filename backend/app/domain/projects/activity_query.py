@@ -216,11 +216,13 @@ def build_period_filter_clause(
     period_ref: str | None = "ambos",
 ):
     """
-    Traduz RN04 para predicado SQLAlchemy:
+    Traduz RN04 para predicado SQLAlchemy (espelhando matches_period_scope):
     - 'ambos' (padrão):
-      * Início e Fim informados: start_date em [Início..Fim] OU effective_deadline em [Início..Fim];
+      * Início e Fim informados:
+        - Com Prazo Final: effective_deadline em [Início..Fim] e (start_date IS NULL ou start_date <= Fim);
+        - Sem Prazo Final (ex.: 'Não se aplica'): start_date em [Início..Fim];
       * Apenas Início informado: start_date >= Início (independente do Prazo Final);
-      * Apenas Fim informado: effective_deadline <= Fim (independente do Prazo Inicial).
+      * Apenas Fim informado: effective_deadline <= Fim e (start_date IS NULL ou start_date <= Fim).
     - 'final': effective_deadline em [Início..Fim].
     - 'inicial': start_date em [Início..Fim].
     """
@@ -237,12 +239,26 @@ def build_period_filter_clause(
     # ref == "ambos"
     if period_start is not None and period_end is not None:
         return or_(
-            _column_in_period_clause(Activity.start_date, period_start, period_end),
-            _column_in_period_clause(effective_deadline, period_start, period_end),
+            and_(
+                effective_deadline.is_not(None),
+                effective_deadline >= period_start,
+                effective_deadline <= period_end,
+                or_(Activity.start_date.is_(None), Activity.start_date <= period_end),
+            ),
+            and_(
+                effective_deadline.is_(None),
+                Activity.start_date.is_not(None),
+                Activity.start_date >= period_start,
+                Activity.start_date <= period_end,
+            ),
         )
     if period_start is not None:
         return and_(Activity.start_date.is_not(None), Activity.start_date >= period_start)
-    return and_(effective_deadline.is_not(None), effective_deadline <= period_end)
+    return and_(
+        effective_deadline.is_not(None),
+        effective_deadline <= period_end,
+        or_(Activity.start_date.is_(None), Activity.start_date <= period_end),
+    )
 
 
 def build_activity_where_clauses(params: ActivityQueryParams) -> tuple[list, tuple]:

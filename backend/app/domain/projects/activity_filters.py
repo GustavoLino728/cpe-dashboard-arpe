@@ -279,7 +279,8 @@ def classify_effective_status(
 def normalize_period_ref(period_ref: str | None) -> str:
     """
     Normaliza a referência temporal do filtro de período:
-    - 'ambos' (padrão): atividade cujo Prazo Inicial OU Prazo Final caia no período;
+    - 'ambos' (padrão): respeita estritamente os limites sem vazar prazos posteriores
+      ao Fim (usa Prazo Final quando preenchido, ou Prazo Inicial quando sem Prazo Final);
     - 'final': somente atividades cujo Prazo Final (vencimento) caia no período;
     - 'inicial': somente atividades cujo Prazo Inicial caia no período.
     """
@@ -311,11 +312,15 @@ def matches_period_scope(
     period_ref: str | None = "ambos",
 ) -> bool:
     """
-    RN04 — Regra de filtro por período alinhada à gestão contratual:
+    RN04 — Regra de filtro por período alinhada à gestão contratual (sem vazamento após Fim):
     - 'ambos' (padrão):
-      * Com Início e Fim: Prazo Inicial dentro de [Início..Fim] OU Prazo Final dentro de [Início..Fim];
+      * Com Início e Fim:
+        - Se a atividade tem Prazo Final: Prazo Final dentro de [Início..Fim] e
+          Prazo Inicial (quando existir) <= Fim (nunca exibe prazos posteriores ao Fim);
+        - Se a atividade NÃO tem Prazo Final (ex.: 'Não se aplica'):
+          Prazo Inicial dentro de [Início..Fim];
       * Apenas Início: Prazo Inicial >= Início (independente do Prazo Final);
-      * Apenas Fim: Prazo Final <= Fim (independente do Prazo Inicial).
+      * Apenas Fim: Prazo Final <= Fim e Prazo Inicial (quando existir) <= Fim.
     - 'final': exige Prazo Final dentro de [Início..Fim] (respeitando limites abertos).
     - 'inicial': exige Prazo Inicial dentro de [Início..Fim] (respeitando limites abertos).
     """
@@ -340,10 +345,16 @@ def matches_period_scope(
 
     # ref == "ambos"
     if period_start is not None and period_end is not None:
-        return _in_range(start_date) or _in_range(effective_deadline)
+        if effective_deadline is not None:
+            if start_date is not None and start_date > period_end:
+                return False
+            return _in_range(effective_deadline)
+        return _in_range(start_date)
     if period_start is not None:
         return start_date is not None and start_date >= period_start
-    return effective_deadline is not None and effective_deadline <= period_end
+    if effective_deadline is None or effective_deadline > period_end:
+        return False
+    return start_date is None or start_date <= period_end
 
 
 def summarize_activity_kpis(effective_statuses: list[str]) -> dict[str, int]:
