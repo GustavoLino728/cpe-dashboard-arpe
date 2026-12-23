@@ -17,6 +17,14 @@ class TestGoogleSheetsClient(unittest.TestCase):
 
     def test_normalize_sheet_title_ignores_accents_case_and_whitespace(self):
         self.assertEqual(normalize_sheet_title("  Concessão "), "CONCESSAO")
+        self.assertEqual(
+            normalize_sheet_title("Extra - contratuais"),
+            "EXTRA-CONTRATUAIS",
+        )
+        self.assertEqual(
+            normalize_sheet_title("Extra-contratuais "),
+            "EXTRA-CONTRATUAIS",
+        )
 
     def test_raises_file_not_found_when_no_credentials_or_api_key(self):
         client = GoogleSheetsClient(

@@ -26,10 +26,11 @@ class SheetReaderPort(Protocol):
 
 
 def normalize_sheet_title(title: str) -> str:
-    """Remove acentos, espaços nas pontas e normaliza para maiúsculo."""
+    """Remove acentos, espaços extras e espaços ao redor de hífens, normalizando para maiúsculo."""
     nfkd = unicodedata.normalize("NFKD", title)
     without_accents = "".join(c for c in nfkd if not unicodedata.combining(c))
-    return without_accents.strip().upper()
+    collapsed = re.sub(r"\s+", " ", without_accents).strip().upper()
+    return re.sub(r"\s*-\s*", "-", collapsed)
 
 
 def extract_spreadsheet_id(sheet_url_or_id: str) -> str:

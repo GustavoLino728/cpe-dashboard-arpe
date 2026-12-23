@@ -57,7 +57,7 @@ export function UploadSection({
             Sincronização com Google Sheets
           </h2>
           <p className="text-[12.5px] text-ink-soft select-none">
-            Importe e atualize as abas oficiais Concessão e Água a partir da planilha configurada no servidor.
+            Importe e atualize as abas oficiais Concessão, Água e Extra - contratuais a partir da planilha configurada no servidor.
           </p>
           {syncStatus && (
             <p className="text-[11.5px] text-ink-soft/85 flex items-center gap-1.5">
@@ -144,7 +144,7 @@ export function UploadSection({
               </p>
               <ul className="list-disc list-inside pl-1 flex flex-col gap-1 text-[12px] text-ink-soft/95">
                 <li>A conexão utiliza Conta de Serviço ou chave API configurada no backend.</li>
-                <li>O sistema processa as abas <b>Concessão</b> e <b>Água</b> preservando o histórico de notificações (Upsert idempotente).</li>
+                <li>O sistema processa as abas <b>Concessão</b>, <b>Água</b> e <b>Extra - contratuais</b> preservando o histórico de notificações (Upsert idempotente).</li>
                 <li>A sincronização automática roda <b>de hora em hora, das 07:00 às 13:00</b> (horário de Recife), atualizando os dados para todos os usuários da CPE.</li>
                 <li>Para proteger a cota da API do Google, cliques manuais respeitam um intervalo mínimo de <b>60 segundos</b>.</li>
               </ul>

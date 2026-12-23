@@ -334,11 +334,18 @@ function renderProjectBadge(
   if (!projeto || projeto === "—") {
     return <EmptyCell fieldLabel="Tabela" onNotifyEmpty={onNotifyEmpty} />;
   }
-  const normalized = projeto.trim().toLowerCase();
-  const isWater = normalized === "água" || normalized === "agua";
+  const normalized = projeto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+  const isWater = normalized === "agua";
+  const isExtra = normalized.includes("extra");
   const badgeStyle = isWater
     ? "border-sky-300/70 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-    : "border-teal/30 bg-teal/10 text-teal";
+    : isExtra
+      ? "border-violet-300/70 bg-violet-50 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-300"
+      : "border-teal/30 bg-teal/10 text-teal";
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
