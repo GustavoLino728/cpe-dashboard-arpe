@@ -768,10 +768,24 @@ export default function AtividadesPage() {
   ]);
 
   const availableProjects = useMemo(() => {
-    const base = projetos.length > 0 ? projetos : ["Concessão", "Água"];
+    const base =
+      projetos.length > 0
+        ? projetos
+        : ["Concessão", "Água", "Extra - contratuais"];
+    const orderRank = (name: string) => {
+      const norm = name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toLowerCase();
+      if (norm === "concessao") return 0;
+      if (norm === "agua") return 1;
+      if (norm.includes("extra")) return 2;
+      return 3;
+    };
     return [...base].sort((a, b) => {
-      if (a === "Concessão") return -1;
-      if (b === "Concessão") return 1;
+      const diff = orderRank(a) - orderRank(b);
+      if (diff !== 0) return diff;
       return a.localeCompare(b, "pt-BR");
     });
   }, [projetos]);
