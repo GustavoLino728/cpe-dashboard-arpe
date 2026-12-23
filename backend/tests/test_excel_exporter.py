@@ -105,7 +105,8 @@ class TestExcelExporter(unittest.TestCase):
         )
 
     def test_export_activities_to_excel_bytes_includes_all_52_columns_dates_and_cycles(self):
-        act = _make_activity()
+        # Mesmo se houver new_date legado, a exportação obedece exclusivamente ao deadline contratual
+        act = _make_activity(new_date=date(2030, 1, 15))
         raw_xlsx = export_activities_to_excel_bytes(
             [(act, "Concessão")],
             reference_date=date(2026, 12, 18),

@@ -123,10 +123,12 @@ async def list_paginated_activities(
     status_filter: Annotated[list[str] | None, Query()] = None,
     natureza: Annotated[list[str] | None, Query()] = None,
     prazo: int | None = None,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
 ):
     """
     Lista atividades paginadas com filtros combinaveis (MRAE, Instrumento, Periodo, Executor, Status, Natureza),
-    busca textual full-row, 5 KPIs reativos e opcoes dinamicas de filtro.
+    busca textual full-row, ordenação server-side, 5 KPIs reativos e opcoes dinamicas de filtro.
     """
     params = ActivityQueryParams(
         page=page,
@@ -147,6 +149,8 @@ async def list_paginated_activities(
         status_filter=status_filter,
         natureza=natureza,
         prazo=prazo,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
     )
     try:
         return await query_paginated_activities(db, params)
@@ -177,6 +181,8 @@ async def export_filtered_activities_excel(
     status_filter: Annotated[list[str] | None, Query()] = None,
     natureza: Annotated[list[str] | None, Query()] = None,
     prazo: int | None = None,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
 ):
     """
     Exporta em Excel (.xlsx) todas as atividades correspondentes aos filtros aplicados
@@ -199,6 +205,8 @@ async def export_filtered_activities_excel(
         status_filter=status_filter,
         natureza=natureza,
         prazo=prazo,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
     )
     try:
         rows = await query_activities_for_export(db, params)

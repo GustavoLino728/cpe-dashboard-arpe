@@ -9,6 +9,7 @@ from app.domain.projects.activity_filters import (
     matches_period_scope,
     normalize_multi_filter_values,
     normalize_period_ref,
+    normalize_sort_params,
     normalize_status_filter_key,
     normalize_status_filter_keys,
     parse_month_bounds,
@@ -153,9 +154,9 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertFalse(matches_period_scope(None, None, dec_start, None))
         self.assertFalse(matches_period_scope(None, None, None, dec_end))
 
-        # Caso real reportado: atividade iniciada em Nov/2026 com prazo final em Nov/2027
-        # DEVE aparecer no filtro Dez/2026..Dez/2027 no modo padrão ('ambos') e em 'final'
-        self.assertTrue(
+        # Com Início e Fim, atividade iniciada em Nov/2026 (antes de Dez/2026) NÃO entra
+        # no modo padrão ('ambos') nem em 'inicial' — só entra em 'final' (explicitamente por vencimento)
+        self.assertFalse(
             matches_period_scope(date(2026, 11, 23), date(2027, 11, 23), dec_start, end_2027)
         )
         self.assertTrue(
@@ -206,10 +207,11 @@ class TestActivityFiltersDomain(unittest.TestCase):
             )
         )
 
-        # Regressão reportada: Nov/2026..Mar/2027 jamais deve exibir atividades após Mar/2027
+        # Regressões reportadas: contenção estrita nas duas pontas
         nov_2026_start = date(2026, 11, 1)
+        feb_2027_start = date(2027, 2, 1)
         mar_2027_end = date(2027, 3, 31)
-        # Inicia em Nov/2026 ou Jan/2027, mas termina após Mar/2027 -> DEVE ser excluída
+        # Caso 1: Nov/2026..Mar/2027 jamais exibe atividades que terminam após Mar/2027
         self.assertFalse(
             matches_period_scope(date(2026, 11, 23), date(2027, 11, 23), nov_2026_start, mar_2027_end)
         )
@@ -222,18 +224,28 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertFalse(
             matches_period_scope(date(2027, 4, 1), date(2027, 5, 1), nov_2026_start, mar_2027_end)
         )
-        # Datas inconsistentes/invertidas (início após Mar/2027) -> excluída
+        # Caso 2: Fev/2027..Mar/2027 jamais exibe atividades iniciadas antes de Fev/2027
+        self.assertFalse(
+            matches_period_scope(date(2026, 11, 23), date(2027, 2, 21), feb_2027_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2026, 11, 23), date(2027, 3, 31), feb_2027_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(date(2026, 4, 2), date(2027, 2, 15), nov_2026_start, mar_2027_end)
+        )
+        # Datas inconsistentes/invertidas -> excluída
         self.assertFalse(
             matches_period_scope(date(2027, 5, 1), date(2027, 2, 15), nov_2026_start, mar_2027_end)
         )
-        # Ambos dentro ou vencendo dentro do período -> exibidas
+        # Ambas as datas dentro do intervalo -> exibidas
         self.assertTrue(
             matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), nov_2026_start, mar_2027_end)
         )
         self.assertTrue(
-            matches_period_scope(date(2026, 4, 2), date(2027, 2, 15), nov_2026_start, mar_2027_end)
+            matches_period_scope(date(2027, 2, 1), date(2027, 3, 31), feb_2027_start, mar_2027_end)
         )
-        # Sem Prazo Final ('Não se aplica'): usa Prazo Inicial dentro de [Nov/2026..Mar/2027]
+        # Sem Prazo Final ('Não se aplica'): Prazo Inicial dentro de [Início..Fim]
         self.assertTrue(
             matches_period_scope(date(2026, 11, 23), None, nov_2026_start, mar_2027_end)
         )
@@ -243,12 +255,19 @@ class TestActivityFiltersDomain(unittest.TestCase):
         self.assertFalse(
             matches_period_scope(date(2027, 4, 1), None, nov_2026_start, mar_2027_end)
         )
-        # Sem Prazo Inicial ('Não se aplica'): usa Prazo Final dentro de [Nov/2026..Mar/2027]
+        # Sem Prazo Inicial ('Não se aplica'): Prazo Final dentro de [Início..Fim]
         self.assertTrue(
             matches_period_scope(None, date(2026, 11, 23), nov_2026_start, mar_2027_end)
         )
         self.assertFalse(
             matches_period_scope(None, date(2027, 4, 1), nov_2026_start, mar_2027_end)
+        )
+        self.assertFalse(
+            matches_period_scope(None, date(2027, 1, 15), feb_2027_start, mar_2027_end)
+        )
+        # Sem nenhuma data -> excluída
+        self.assertFalse(
+            matches_period_scope(None, None, feb_2027_start, mar_2027_end)
         )
 
         # Apenas period_start informado ('ambos'): start >= period_start (independente do fim)
@@ -260,6 +279,7 @@ class TestActivityFiltersDomain(unittest.TestCase):
 
         # Apenas period_end informado ('ambos'): exige effective_deadline <= period_end e start <= period_end
         self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2026, 12, 23), None, dec_end))
+        self.assertTrue(matches_period_scope(date(2026, 11, 23), date(2027, 2, 21), None, mar_2027_end))
         self.assertTrue(matches_period_scope(None, date(2026, 12, 20), None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 11, 15), None, None, dec_end))
         self.assertFalse(matches_period_scope(date(2026, 12, 1), date(2027, 1, 5), None, dec_end))
@@ -285,6 +305,24 @@ class TestActivityFiltersDomain(unittest.TestCase):
             normalize_status_filter_keys("ok,late"),
             ("ok", "late"),
         )
+
+    def test_normalize_sort_params_defaults_and_whitelist(self):
+        self.assertEqual(normalize_sort_params(None, None), (None, "asc"))
+        self.assertEqual(normalize_sort_params("   ", "desc"), (None, "asc"))
+        # Datas e status iniciam em desc (mais recente -> mais antiga; Concluído -> A Iniciar)
+        self.assertEqual(normalize_sort_params("data_fim"), ("data_fim", "desc"))
+        self.assertEqual(normalize_sort_params("data_inicio"), ("data_inicio", "desc"))
+        self.assertEqual(normalize_sort_params("arpe_final_date"), ("arpe_final_date", "desc"))
+        self.assertEqual(normalize_sort_params("status"), ("status", "desc"))
+        # Direção explícita respeitada e aliases resolvidos
+        self.assertEqual(normalize_sort_params("prazo_final", "asc"), ("data_fim", "asc"))
+        self.assertEqual(normalize_sort_params("executor", "desc"), ("responsavel", "desc"))
+        self.assertEqual(normalize_sort_params("acao"), ("atividade", "asc"))
+        # Whitelist rejeita campo ou direção arbitrários
+        with self.assertRaises(ValueError):
+            normalize_sort_params("drop_table")
+        with self.assertRaises(ValueError):
+            normalize_sort_params("data_fim", "sideways")
 
 
 if __name__ == "__main__":

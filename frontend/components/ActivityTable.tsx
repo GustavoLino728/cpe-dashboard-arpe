@@ -1,35 +1,49 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArpeCycle, Atividade, formatDateShort, statusMap } from "@/lib/api";
+import {
+  ActivitySortDirection,
+  ActivitySortField,
+  ArpeCycle,
+  Atividade,
+  formatDateShort,
+} from "@/lib/api";
 import { StatusBadge } from "./StatusBadge";
 import { EmptyCell, EmptyFieldToast } from "./atividades/EmptyValueNotice";
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
 
+export type SortField = ActivitySortField;
+export type SortDirection = ActivitySortDirection;
+
+const DEFAULT_DESC_FIELDS = new Set<SortField>([
+  "data_inicio",
+  "data_fim",
+  "arpe_entry_date",
+  "arpe_final_date",
+  "status",
+]);
+
 interface ActivityTableProps {
   activities: Atividade[];
+  sortField?: SortField | null;
+  sortDirection?: SortDirection;
+  onSortChange?: (field: SortField, direction: SortDirection) => void;
 }
 
-type SortField =
-  | "projeto"
-  | "mrae"
-  | "instrument"
-  | "atividade"
-  | "sei_number"
-  | "sei_2"
-  | "object_summary"
-  | "responsavel"
-  | "data_inicio"
-  | "data_fim"
-  | "arpe_entry_date"
-  | "arpe_final_date"
-  | "status"
-  | "nature";
-type SortDirection = "asc" | "desc";
-
-export function ActivityTable({ activities }: ActivityTableProps) {
-  const [sortField, setSortField] = useState<SortField | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+export function ActivityTable({
+  activities,
+  sortField: controlledSortField,
+  sortDirection: controlledSortDirection,
+  onSortChange,
+}: ActivityTableProps) {
+  const [internalSortField, setInternalSortField] = useState<SortField | null>(null);
+  const [internalSortDirection, setInternalSortDirection] = useState<SortDirection>("desc");
   const [selectedActivity, setSelectedActivity] = useState<Atividade | null>(null);
   const [emptyToastMessage, setEmptyToastMessage] = useState<string | null>(null);
+
+  const isServerSorted = typeof onSortChange === "function";
+  const sortField = isServerSorted ? (controlledSortField ?? null) : internalSortField;
+  const sortDirection = isServerSorted
+    ? (controlledSortDirection ?? "desc")
+    : internalSortDirection;
 
   const notifyEmptyField = useCallback((fieldLabel?: string) => {
     const prefix = fieldLabel ? `${fieldLabel}: ` : "";
@@ -47,16 +61,26 @@ export function ActivityTable({ activities }: ActivityTableProps) {
   }, [emptyToastMessage]);
 
   const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+    const nextDirection: SortDirection =
+      sortField === field
+        ? sortDirection === "desc"
+          ? "asc"
+          : "desc"
+        : DEFAULT_DESC_FIELDS.has(field)
+          ? "desc"
+          : "asc";
+
+    if (onSortChange) {
+      onSortChange(field, nextDirection);
     } else {
-      setSortField(field);
-      setSortDirection("asc");
+      setInternalSortField(field);
+      setInternalSortDirection(nextDirection);
     }
   };
 
   const sortedActivities = useMemo(() => {
-    if (!sortField) return activities;
+    // Quando conectado à API (onSortChange), o backend já ordena sobre toda a base filtrada
+    if (isServerSorted || !sortField) return activities;
 
     const sorted = [...activities];
     sorted.sort((a, b) => {
@@ -84,7 +108,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
     });
 
     return sorted;
-  }, [activities, sortField, sortDirection]);
+  }, [activities, isServerSorted, sortField, sortDirection]);
 
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) {
@@ -120,10 +144,10 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                 Executor ARPE {renderSortIcon("responsavel")}
               </th>
               <th onClick={() => handleSort("data_inicio")} className={headerClass}>
-                Prazo Inicial {renderSortIcon("data_inicio")}
+                Prazo Inicial Contratual {renderSortIcon("data_inicio")}
               </th>
               <th onClick={() => handleSort("data_fim")} className={headerClass}>
-                Prazo Final {renderSortIcon("data_fim")}
+                Prazo Final Contratual {renderSortIcon("data_fim")}
               </th>
               <th onClick={() => handleSort("status")} className={headerClass}>
                 Status {renderSortIcon("status")}
@@ -197,7 +221,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                   {renderHybridDateValue(
                     activity.data_inicio,
                     activity.initial_deadline_text,
-                    "Prazo Inicial",
+                    "Prazo Inicial Contratual",
                     notifyEmptyField
                   )}
                 </td>
@@ -205,7 +229,7 @@ export function ActivityTable({ activities }: ActivityTableProps) {
                   {renderHybridDateValue(
                     activity.data_fim,
                     activity.final_deadline_text,
-                    "Prazo Final",
+                    "Prazo Final Contratual",
                     notifyEmptyField
                   )}
                 </td>
@@ -342,28 +366,24 @@ function resolveActivitySortValue(
   field: SortField
 ): string | number | null | undefined {
   if (field === "data_inicio") {
-    return activity.data_inicio ?? activity.initial_deadline_text ?? null;
+    return activity.data_inicio ?? null;
   }
   if (field === "data_fim") {
-    return activity.data_fim ?? activity.final_deadline_text ?? null;
+    return activity.data_fim ?? null;
   }
   if (field === "arpe_entry_date") {
     const cycles = activity.arpe_ciclos ?? [];
     for (let idx = cycles.length - 1; idx >= 0; idx -= 1) {
-      const candidate =
-        cycles[idx].data_entrada ?? cycles[idx].data_entrada_texto?.trim();
-      if (candidate) return candidate;
+      if (cycles[idx].data_entrada) return cycles[idx].data_entrada;
     }
-    return activity.arpe_entry_date ?? activity.arpe_entry_date_text ?? null;
+    return activity.arpe_entry_date ?? null;
   }
   if (field === "arpe_final_date") {
     const cycles = activity.arpe_ciclos ?? [];
     for (let idx = cycles.length - 1; idx >= 0; idx -= 1) {
-      const candidate =
-        cycles[idx].data_final ?? cycles[idx].data_final_texto?.trim();
-      if (candidate) return candidate;
+      if (cycles[idx].data_final) return cycles[idx].data_final;
     }
-    return activity.arpe_final_date ?? activity.arpe_final_date_text ?? null;
+    return activity.arpe_final_date ?? null;
   }
   if (field === "sei_2") {
     const cycles = activity.arpe_ciclos ?? [];
@@ -375,7 +395,14 @@ function resolveActivitySortValue(
   }
 
   if (field === "status") {
-    return activity.status_label || statusMap[activity.status]?.label || activity.status;
+    const rankByStatus: Record<Atividade["status"], number> = {
+      ok: 4,
+      warn: 3,
+      custom: 2,
+      late: 1,
+      pending: 0,
+    };
+    return rankByStatus[activity.status] ?? 2;
   }
 
   const direct = activity[field as keyof Atividade];
@@ -596,7 +623,7 @@ function ActivityDetailsModal({
             onNotifyEmpty={onNotifyEmpty}
           />
           <DetailItem
-            label="Prazo inicial"
+            label="Prazo inicial contratual"
             value={
               activity.data_inicio
                 ? formatDateFull(activity.data_inicio)
@@ -605,7 +632,7 @@ function ActivityDetailsModal({
             onNotifyEmpty={onNotifyEmpty}
           />
           <DetailItem
-            label="Prazo final"
+            label="Prazo final contratual"
             value={
               activity.deadline
                 ? formatDateFull(activity.deadline)

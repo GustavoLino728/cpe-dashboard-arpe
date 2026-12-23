@@ -72,17 +72,24 @@ export function getStoredUser(): AuthUser | null {
   }
 }
 
+export function syncAccessTokenCookie(token: string): void {
+  if (typeof window === "undefined" || !token) return;
+  try {
+    document.cookie = `arpe-access-token=${token}; path=/; SameSite=Lax; max-age=${SESSION_MAX_AGE_SECONDS}`;
+  } catch {
+    // silently ignore
+  }
+}
+
 function saveTokens(tokens: AuthTokens): void {
   try {
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, tokens.access_token);
     if (tokens.refresh_token) {
       localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, tokens.refresh_token);
     }
-    
-    // Salvar em cookie para o Next.js middleware (server-side)
-    if (typeof window !== "undefined") {
-      document.cookie = `arpe-access-token=${tokens.access_token}; path=/; SameSite=Strict; max-age=${SESSION_MAX_AGE_SECONDS}`;
-    }
+
+    // Salvar em cookie para o Next.js proxy/middleware (server-side)
+    syncAccessTokenCookie(tokens.access_token);
   } catch {
     console.warn("[Auth] Não foi possível salvar tokens no localStorage.");
   }
@@ -104,7 +111,7 @@ function clearAuth(): void {
     
     // Limpar cookie
     if (typeof window !== "undefined") {
-      document.cookie = "arpe-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Strict";
+      document.cookie = "arpe-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Lax";
     }
   } catch {
     // silently ignore
@@ -216,9 +223,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     const data = await res.json();
     try {
       localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
-      if (typeof window !== "undefined") {
-        document.cookie = `arpe-access-token=${data.access_token}; path=/; SameSite=Strict; max-age=${SESSION_MAX_AGE_SECONDS}`;
-      }
+      syncAccessTokenCookie(data.access_token);
     } catch {
       // silently ignore
     }

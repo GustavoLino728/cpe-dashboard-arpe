@@ -194,6 +194,8 @@ function buildActivitiesFilterParams(
     status,
     natureza,
     prazo = "",
+    sort_by = "",
+    sort_dir = "",
     activityId = "",
   } = query;
 
@@ -237,6 +239,12 @@ function buildActivitiesFilterParams(
   appendMultiFilterParam(params, "status_filter", status);
   appendMultiFilterParam(params, "natureza", natureza);
   if (prazo && prazo !== "todos") params.append("prazo", prazo);
+  if (sort_by) {
+    params.append("sort_by", sort_by);
+    if (sort_dir === "asc" || sort_dir === "desc") {
+      params.append("sort_dir", sort_dir);
+    }
+  }
   return params;
 }
 

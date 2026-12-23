@@ -16,6 +16,8 @@ import {
   exportFilteredAtividadesExcel,
   fetchPaginatedAtividades,
   ActivityKpis,
+  ActivitySortDirection,
+  ActivitySortField,
   Atividade,
 } from "@/lib/api";
 import {
@@ -96,6 +98,33 @@ function normalizeMultiParam(
   return result;
 }
 
+const VALID_SORT_FIELDS = new Set<ActivitySortField>([
+  "projeto",
+  "mrae",
+  "instrument",
+  "atividade",
+  "sei_number",
+  "sei_2",
+  "object_summary",
+  "responsavel",
+  "data_inicio",
+  "data_fim",
+  "arpe_entry_date",
+  "arpe_final_date",
+  "status",
+  "nature",
+]);
+
+function parseSortFieldParam(raw: string | null): ActivitySortField | "" {
+  if (!raw) return "";
+  const cleaned = raw.trim() as ActivitySortField;
+  return VALID_SORT_FIELDS.has(cleaned) ? cleaned : "";
+}
+
+function parseSortDirParam(raw: string | null): ActivitySortDirection {
+  return raw?.trim().toLowerCase() === "asc" ? "asc" : "desc";
+}
+
 interface UrlFilterOverrides {
   mrae?: string;
   instrumento?: string[];
@@ -110,6 +139,8 @@ interface UrlFilterOverrides {
   prazo?: string;
   responsavel?: string;
   search?: string;
+  sort_by?: ActivitySortField | "";
+  sort_dir?: ActivitySortDirection;
 }
 
 export default function AtividadesPage() {
@@ -155,6 +186,8 @@ export default function AtividadesPage() {
       responsavel: params.get("responsavel") || "",
       activityId: params.get("activity_id") || "",
       search: params.get("search") || params.get("activity_search") || "",
+      sortBy: parseSortFieldParam(params.get("sort_by")),
+      sortDir: parseSortDirParam(params.get("sort_dir")),
     };
   }, [searchParamsKey]);
 
@@ -172,6 +205,8 @@ export default function AtividadesPage() {
   const selectedResponsavel = parsedUrlFilters.responsavel;
   const activityIdParam = parsedUrlFilters.activityId;
   const urlSearch = parsedUrlFilters.search;
+  const selectedSortBy = parsedUrlFilters.sortBy;
+  const selectedSortDir = parsedUrlFilters.sortDir;
 
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
   const searchInput = searchDraft ?? urlSearch;
@@ -247,6 +282,8 @@ export default function AtividadesPage() {
       const mergedPrazo = overrides.prazo ?? selectedPrazo;
       const mergedResponsavel = overrides.responsavel ?? selectedResponsavel;
       const mergedSearch = overrides.search ?? searchInput;
+      const mergedSortBy = overrides.sort_by ?? selectedSortBy;
+      const mergedSortDir = overrides.sort_dir ?? selectedSortDir;
 
       if (mergedMrae && mergedMrae !== "todos") next.set("mrae", mergedMrae);
       for (const inst of mergedInstrumentos) {
@@ -275,6 +312,10 @@ export default function AtividadesPage() {
       if (mergedPrazo && mergedPrazo !== "todos") next.set("prazo", mergedPrazo);
       if (mergedResponsavel) next.set("responsavel", mergedResponsavel);
       if (mergedSearch.trim()) next.set("search", mergedSearch.trim());
+      if (mergedSortBy) {
+        next.set("sort_by", mergedSortBy);
+        next.set("sort_dir", mergedSortDir);
+      }
 
       setPage(1);
       const qs = next.toString();
@@ -298,6 +339,8 @@ export default function AtividadesPage() {
       selectedPrazo,
       selectedResponsavel,
       searchInput,
+      selectedSortBy,
+      selectedSortDir,
     ]
   );
 
@@ -330,6 +373,8 @@ export default function AtividadesPage() {
         natureza: selectedNaturezas,
         prazo: selectedPrazo,
         responsavel: selectedResponsavel,
+        sort_by: selectedSortBy,
+        sort_dir: selectedSortBy ? selectedSortDir : "",
       });
 
       if (activityIdParam && data.total === 0 && urlSearch) {
@@ -383,6 +428,8 @@ export default function AtividadesPage() {
     selectedNaturezas,
     selectedPrazo,
     selectedResponsavel,
+    selectedSortBy,
+    selectedSortDir,
     activityIdParam,
     urlSearch,
     reloadNonce,
@@ -687,6 +734,8 @@ export default function AtividadesPage() {
         natureza: selectedNaturezas,
         prazo: selectedPrazo,
         responsavel: selectedResponsavel,
+        sort_by: selectedSortBy,
+        sort_dir: selectedSortBy ? selectedSortDir : "",
       });
     } catch (err) {
       const msg =
@@ -710,6 +759,8 @@ export default function AtividadesPage() {
     selectedPrazo,
     selectedProject,
     selectedResponsavel,
+    selectedSortBy,
+    selectedSortDir,
     selectedStatuses,
     selectedNaturezas,
     urlAnoFinal,
@@ -913,7 +964,14 @@ export default function AtividadesPage() {
                 Carregando atividades...
               </div>
             ) : (
-              <ActivityTable activities={effectiveAtividades} />
+              <ActivityTable
+                activities={effectiveAtividades}
+                sortField={selectedSortBy || null}
+                sortDirection={selectedSortDir}
+                onSortChange={(field, direction) =>
+                  updateUrlFilters({ sort_by: field, sort_dir: direction })
+                }
+              />
             )}
           </>
         )}
